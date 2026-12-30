@@ -130,6 +130,7 @@ impl Transcriber for LocalWhisperTranscriber {
                     if let Some(existing) = guard.as_ref() {
                         existing.clone()
                     } else {
+                        whisper_rs::install_whisper_tracing_trampoline();
                         let path_str = model_path
                             .to_str()
                             .ok_or_else(|| anyhow!("non-UTF8 whisper model path"))?;

@@ -13,6 +13,7 @@ pub enum LoopbackHandle {
     #[cfg(target_os = "linux")]
     Subprocess {
         stop_flag: Arc<AtomicBool>,
+        child: Option<std::process::Child>,
         join: Option<std::thread::JoinHandle<()>>,
     },
 }
@@ -22,8 +23,17 @@ impl Drop for LoopbackHandle {
         match self {
             LoopbackHandle::Cpal(_) => {}
             #[cfg(target_os = "linux")]
-            LoopbackHandle::Subprocess { stop_flag, join } => {
+            LoopbackHandle::Subprocess {
+                stop_flag,
+                child,
+                join,
+            } => {
                 stop_flag.store(true, Ordering::SeqCst);
+                // Kill child first so a blocking `stdout.read()` on an idle/suspended PipeWire sink unblocks immediately.
+                if let Some(mut c) = child.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
                 if let Some(handle) = join.take() {
                     let _ = handle.join();
                 }
@@ -147,14 +157,13 @@ fn start_linux_parec_monitor(
                 Err(_) => break,
             }
         }
-        let _ = child.kill();
-        let _ = child.wait();
     });
 
     info!(source = %source, "Started Linux Pulse/PipeWire system loopback capture via parec");
     Ok((
         LoopbackHandle::Subprocess {
             stop_flag,
+            child: Some(child),
             join: Some(join),
         },
         format!("{source} (Pulse/PipeWire monitor)"),

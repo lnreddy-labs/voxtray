@@ -36,7 +36,7 @@ cpal = "0.15"
 hound = "3.5"
 
 # Local offline Whisper (whisper.cpp bindings, optional feature)
-whisper-rs = { version = "0.13", optional = true }
+whisper-rs = { version = "0.13", features = ["whisper-cpp-tracing"], optional = true }
 
 # Cross-platform system tray (tray-only, no window / no Dock icon)
 tray-icon = { version = "0.19", optional = true }
