@@ -1,0 +1,10 @@
+pub mod api;
+pub mod audio;
+pub mod config;
+pub mod engine;
+pub mod events;
+pub mod mcp;
+pub mod models;
+pub mod storage;
+pub mod stt;
+pub mod tray;

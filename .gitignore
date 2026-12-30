@@ -1,0 +1,22 @@
+# Rust build artifacts
+/target
+**/*.rs.bk
+
+# Local runtime data, SQLite databases, WAV recordings & downloaded Whisper models
+*.db
+*.db-shm
+*.db-wal
+*.wav
+*.bin
+.voxtray/
+
+# Local secrets & user config overrides
+config.toml
+.env
+.env.*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,65 @@
+# VoxTray Configuration Example
+# Copy to:
+#   Linux:   ~/.config/voxtray/config.toml
+#   macOS:   ~/Library/Application Support/ai.jarvis.voxtray/config.toml
+#   Windows: %APPDATA%\jarvis\voxtray\config\config.toml
+
+[server]
+host = "127.0.0.1"
+port = 4829
+# Optional Bearer token for securing API calls (or set VOXTRAY_API_KEY env var)
+# auth_token = "jarvis-secret-token"
+allow_cors_origins = ["*"]
+
+[storage]
+# data_dir defaults to your OS standard local app data folder.
+# Set save_audio_default = true to also archive 16kHz WAV recordings on disk.
+save_audio_default = false
+
+[audio]
+capture_mic_default = true
+capture_system_default = true
+# Optional device substring filters (run `voxtray devices` to see names):
+# mic_device = "MacBook Pro Microphone"
+# system_device = "BlackHole 2ch"
+vad_rms_threshold = 0.012
+vad_silence_ms = 850
+vad_min_speech_ms = 350
+vad_max_chunk_ms = 25000
+vad_pre_roll_ms = 300
+
+[stt]
+# Active provider: "local_whisper" (offline default) | "openai" | "deepgram" | "gemini"
+provider = "local_whisper"
+language = "en"
+
+[stt.local_whisper]
+# Download via: voxtray model download base.en
+model_name = "base.en"
+threads = 4
+# Optional: point to a local faster-whisper-server / speaches GPU server instead of embedded whisper.cpp:
+# server_url = "http://127.0.0.1:8000/v1"
+
+[stt.openai]
+# Or set OPENAI_API_KEY env var
+# api_key = "sk-..."
+base_url = "https://api.openai.com/v1"
+model = "whisper-1"
+
+[stt.deepgram]
+# Or set DEEPGRAM_API_KEY env var
+# api_key = "..."
+base_url = "https://api.deepgram.com/v1"
+model = "nova-2"
+
+[stt.gemini]
+# Or set GEMINI_API_KEY env var
+# api_key = "..."
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+model = "gemini-2.5-flash"
+
+# Optional proactive webhooks pushed to your Jarvis AI assistant:
+# [[webhooks]]
+# url = "http://127.0.0.1:9000/jarvis/voxtray-hook"
+# secret = "my-hmac-signing-secret"
+# events = ["session.started", "segment.created", "session.ended"]
