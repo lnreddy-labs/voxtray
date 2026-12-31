@@ -10,9 +10,9 @@ const FRAME_SAMPLES: usize = (TARGET_SAMPLE_RATE as usize * FRAME_MS as usize) /
 
 /// Adaptive energy-based Voice Activity Detector and utterance chunker.
 ///
-/// Each audio channel (`Me` microphone and `Remote` system loopback) runs its own
-/// independent `VadSegmenter` so overlapping speech from both sides of a meeting is
-/// cleanly segmented and attributed to the right speaker.
+/// Used as a fallback when the active STT backend does not provide native neural VAD streaming.
+/// Each audio channel (`Me` microphone and `Remote` system loopback) runs its own independent
+/// `VadSegmenter` so overlapping speech from both sides of a meeting is attributed cleanly.
 pub struct VadSegmenter {
     session_id: Uuid,
     speaker: Speaker,
@@ -81,14 +81,12 @@ impl VadSegmenter {
             let rms = compute_rms(&frame);
             last_rms = rms;
 
-            let dynamic_threshold = self.base_threshold.max(self.noise_floor * 2.4);
+            let dynamic_threshold = self.base_threshold.max(self.noise_floor * 1.8);
             let frame_is_speech = rms >= dynamic_threshold;
             let current_ms = (self.total_frames_processed * FRAME_MS) as i64;
             self.total_frames_processed += 1;
 
             if !self.in_speech {
-                // Smoothly adapt ambient noise floor while silent.
-                self.noise_floor = (self.noise_floor * 0.96 + rms * 0.04).min(self.base_threshold * 3.0);
                 if frame_is_speech {
                     self.in_speech = true;
                     self.speech_frames = 1;
@@ -100,6 +98,10 @@ impl VadSegmenter {
                     self.active_samples.extend_from_slice(&frame);
                     self.pre_roll.clear();
                 } else {
+                    // Only adapt the ambient noise floor on confirmed non-speech frames so
+                    // speech onset never ratchets the threshold above quiet laptop microphones.
+                    self.noise_floor =
+                        (self.noise_floor * 0.96 + rms * 0.04).min(self.base_threshold * 1.5);
                     self.pre_roll.extend(frame.iter().copied());
                     while self.pre_roll.len() > self.pre_roll_samples {
                         self.pre_roll.pop_front();
@@ -119,7 +121,7 @@ impl VadSegmenter {
                 let reached_max = active_frames >= self.max_chunk_frames;
 
                 if reached_silence || reached_max {
-                    if let Some(seg) = self.finalize_active(current_ms) {
+                    if let Some(seg) = self.finalize_active(current_ms, self.min_speech_frames) {
                         emitted.push(seg);
                     }
                 }
@@ -130,23 +132,24 @@ impl VadSegmenter {
         (emitted, last_rms, last_speaking)
     }
 
-    /// Force-flush any buffered speech when stopping a session so the last utterance is not lost.
+    /// Force-flush any buffered speech when stopping a session so even short final words aren't lost.
     pub fn flush(&mut self) -> Option<AudioSegment> {
         if !self.in_speech {
             return None;
         }
         let current_ms = (self.total_frames_processed * FRAME_MS) as i64;
-        self.finalize_active(current_ms)
+        // Accept short trailing words (down to 60ms = 3 frames) on explicit session stop.
+        self.finalize_active(current_ms, 3)
     }
 
-    fn finalize_active(&mut self, end_ms: i64) -> Option<AudioSegment> {
+    fn finalize_active(&mut self, end_ms: i64, min_frames: usize) -> Option<AudioSegment> {
         self.in_speech = false;
         let speech_frames = self.speech_frames;
         self.speech_frames = 0;
         self.trailing_silence_frames = 0;
 
         let samples = std::mem::take(&mut self.active_samples);
-        if speech_frames < self.min_speech_frames || samples.is_empty() {
+        if speech_frames < min_frames || samples.is_empty() {
             return None;
         }
 

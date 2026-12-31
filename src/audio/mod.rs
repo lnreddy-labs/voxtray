@@ -3,19 +3,20 @@ pub mod resample;
 pub mod vad;
 
 use crate::audio::loopback::{build_cpal_input_stream, start_system_loopback, LoopbackHandle};
-use crate::audio::resample::TARGET_SAMPLE_RATE;
+use crate::audio::resample::{compute_rms, TARGET_SAMPLE_RATE};
 use crate::audio::vad::VadSegmenter;
 use crate::config::AudioConfig;
 use crate::models::{AudioDeviceInfo, AudioSegment, Speaker, StreamEvent};
+use crate::stt::{LiveUtterance, Transcriber};
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::Stream;
 use hound::{SampleFormat, WavSpec, WavWriter};
 use std::fs::File;
 use std::io::BufWriter;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{info, warn};
@@ -121,12 +122,14 @@ pub struct ActiveCapture {
     // Keep OS capture streams alive on a dedicated thread (cpal::Stream is !Send on some OSes)
     stop_tx: Option<std::sync::mpsc::Sender<()>>,
     capture_thread: Option<std::thread::JoinHandle<()>>,
-    vad_tasks: Vec<tokio::task::JoinHandle<()>>,
+    worker_tasks: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl ActiveCapture {
     pub fn start(
         opts: CaptureOptions,
+        transcriber: Arc<dyn Transcriber>,
+        utterance_tx: mpsc::UnboundedSender<(Speaker, LiveUtterance)>,
         segment_tx: mpsc::UnboundedSender<AudioSegment>,
         event_tx: broadcast::Sender<StreamEvent>,
     ) -> Result<Self> {
@@ -181,7 +184,7 @@ impl ActiveCapture {
             }
 
             let _ = init_tx.send((mic_name, sys_name, warnings));
-            // Block until stop signal arrives, then drop streams cleanly.
+            // Block until stop signal arrives, then drop streams cleanly so channel senders close.
             let _ = stop_rx.recv();
             drop(_mic_stream);
             drop(_sys_handle);
@@ -191,57 +194,50 @@ impl ActiveCapture {
             .recv_timeout(Duration::from_secs(5))
             .context("timed out initializing audio capture streams")?;
 
-        // Optional raw WAV archive writer (mono interleaved 16kHz per active channel if enabled)
-        let wav_writer: Option<Arc<Mutex<WavWriter<BufWriter<File>>>>> =
-            if let Some(wav_path) = opts.save_wav_path {
-                if let Some(parent) = wav_path.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
-                let spec = WavSpec {
-                    channels: 1,
-                    sample_rate: TARGET_SAMPLE_RATE,
-                    bits_per_sample: 16,
-                    sample_format: SampleFormat::Int,
-                };
-                match WavWriter::create(&wav_path, spec) {
-                    Ok(w) => {
-                        info!(path = %wav_path.display(), "Recording raw WAV archive");
-                        Some(Arc::new(Mutex::new(w)))
-                    }
-                    Err(e) => {
-                        warn!(error = %e, "failed to create WAV archive file");
-                        None
-                    }
-                }
-            } else {
-                None
-            };
+        // Give each active channel its own dedicated WAV file when `save_audio` is enabled
+        // so dual-channel recordings never interleave/corrupt a single mono WAV.
+        let (mic_wav_path, sys_wav_path) = match (&opts.save_wav_path, mic_device_name.is_some(), system_device_name.is_some()) {
+            (Some(base), true, true) => {
+                let remote_path = base.with_file_name(format!(
+                    "{}_remote.wav",
+                    base.file_stem().and_then(|s| s.to_str()).unwrap_or("session")
+                ));
+                (Some(base.clone()), Some(remote_path))
+            }
+            (Some(base), true, false) => (Some(base.clone()), None),
+            (Some(base), false, true) => (None, Some(base.clone())),
+            _ => (None, None),
+        };
 
-        let mut vad_tasks = Vec::new();
+        let mut worker_tasks = Vec::new();
 
         if mic_device_name.is_some() {
-            vad_tasks.push(spawn_vad_worker(
+            worker_tasks.push(spawn_channel_worker(
                 opts.session_id,
                 Speaker::Me,
                 opts.audio_cfg.clone(),
                 opts.language_hint.clone(),
                 mic_rx,
+                transcriber.clone(),
+                utterance_tx.clone(),
                 segment_tx.clone(),
                 event_tx.clone(),
-                wav_writer.clone(),
+                mic_wav_path,
             ));
         }
 
         if system_device_name.is_some() {
-            vad_tasks.push(spawn_vad_worker(
+            worker_tasks.push(spawn_channel_worker(
                 opts.session_id,
                 Speaker::Remote,
                 opts.audio_cfg.clone(),
                 opts.language_hint.clone(),
                 sys_rx,
+                transcriber,
+                utterance_tx,
                 segment_tx,
                 event_tx,
-                wav_writer,
+                sys_wav_path,
             ));
         }
 
@@ -252,7 +248,7 @@ impl ActiveCapture {
             paused,
             stop_tx: Some(stop_tx),
             capture_thread: Some(capture_thread),
-            vad_tasks,
+            worker_tasks,
         })
     }
 
@@ -264,7 +260,8 @@ impl ActiveCapture {
         self.paused.load(Ordering::Relaxed)
     }
 
-    /// Stop hardware streams and flush remaining VAD buffers so final utterances get transcribed.
+    /// Stop hardware streams, finalize WAV archives, and flush all live recognizers / VAD buffers
+    /// so every trailing spoken word is emitted before returning.
     pub async fn stop(mut self) {
         if let Some(tx) = self.stop_tx.take() {
             let _ = tx.send(());
@@ -275,8 +272,30 @@ impl ActiveCapture {
             })
             .await;
         }
-        for task in self.vad_tasks.drain(..) {
+        for task in self.worker_tasks.drain(..) {
             let _ = task.await;
+        }
+    }
+}
+
+fn create_wav_writer(path: &Path) -> Option<WavWriter<BufWriter<File>>> {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let spec = WavSpec {
+        channels: 1,
+        sample_rate: TARGET_SAMPLE_RATE,
+        bits_per_sample: 16,
+        sample_format: SampleFormat::Int,
+    };
+    match WavWriter::create(path, spec) {
+        Ok(w) => {
+            info!(path = %path.display(), "Recording raw 16kHz mono WAV archive");
+            Some(w)
+        }
+        Err(e) => {
+            warn!(path = %path.display(), error = %e, "failed to create WAV archive file");
+            None
         }
     }
 }
@@ -311,48 +330,101 @@ fn start_microphone(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn_vad_worker(
+fn spawn_channel_worker(
     session_id: Uuid,
     speaker: Speaker,
     audio_cfg: AudioConfig,
     language_hint: Option<String>,
     mut rx: mpsc::UnboundedReceiver<Vec<f32>>,
+    transcriber: Arc<dyn Transcriber>,
+    utterance_tx: mpsc::UnboundedSender<(Speaker, LiveUtterance)>,
     segment_tx: mpsc::UnboundedSender<AudioSegment>,
     event_tx: broadcast::Sender<StreamEvent>,
-    wav_writer: Option<Arc<Mutex<WavWriter<BufWriter<File>>>>>,
+    wav_path: Option<PathBuf>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        let mut vad = VadSegmenter::new(session_id, speaker, &audio_cfg, language_hint);
+        let mut wav_writer = wav_path.as_deref().and_then(create_wav_writer);
         let mut last_level_emit = Instant::now();
 
-        while let Some(samples) = rx.recv().await {
-            if let Some(writer) = &wav_writer {
-                if let Ok(mut w) = writer.lock() {
+        if transcriber.supports_live_stream() {
+            // Native streaming path (TinyASR): feed continuous 16kHz PCM straight into
+            // TinyASR's neural Silero VAD + streaming/beam-4 Session with guaranteed `finish()` flush.
+            let (pcm_tx, pcm_rx) = mpsc::unbounded_channel::<Vec<f32>>();
+            let (live_tx, mut live_rx) = mpsc::unbounded_channel::<LiveUtterance>();
+
+            let forwarder = tokio::spawn(async move {
+                while let Some(utt) = live_rx.recv().await {
+                    let _ = utterance_tx.send((speaker, utt));
+                }
+            });
+
+            let stt_task = tokio::task::spawn_blocking(move || {
+                if let Err(e) = transcriber.run_live_stream(language_hint, pcm_rx, live_tx) {
+                    warn!(session_id = %session_id, speaker = %speaker, error = %e, "live STT stream exited with error");
+                }
+            });
+
+            while let Some(samples) = rx.recv().await {
+                if let Some(w) = wav_writer.as_mut() {
                     for &s in &samples {
                         let _ = w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
                     }
                 }
+
+                if last_level_emit.elapsed() >= Duration::from_millis(250) {
+                    last_level_emit = Instant::now();
+                    let rms = compute_rms(&samples);
+                    let _ = event_tx.send(StreamEvent::AudioLevel {
+                        session_id,
+                        speaker,
+                        rms,
+                        speaking: rms >= audio_cfg.vad_rms_threshold,
+                    });
+                }
+
+                let _ = pcm_tx.send(samples);
             }
 
-            let (segments, rms, speaking) = vad.push_samples(&samples);
-            for seg in segments {
-                let _ = segment_tx.send(seg);
+            // Close PCM channel so TinyASR runs `Session::finish()` and flushes 100% of remaining audio.
+            drop(pcm_tx);
+            if let Some(w) = wav_writer.take() {
+                let _ = w.finalize();
+            }
+            let _ = stt_task.await;
+            let _ = forwarder.await;
+        } else {
+            // Fallback energy-VAD path (used by mock tests and non-streaming builds).
+            let mut vad = VadSegmenter::new(session_id, speaker, &audio_cfg, language_hint);
+
+            while let Some(samples) = rx.recv().await {
+                if let Some(w) = wav_writer.as_mut() {
+                    for &s in &samples {
+                        let _ = w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
+                    }
+                }
+
+                let (segments, rms, speaking) = vad.push_samples(&samples);
+                for seg in segments {
+                    let _ = segment_tx.send(seg);
+                }
+
+                if last_level_emit.elapsed() >= Duration::from_millis(250) {
+                    last_level_emit = Instant::now();
+                    let _ = event_tx.send(StreamEvent::AudioLevel {
+                        session_id,
+                        speaker,
+                        rms,
+                        speaking,
+                    });
+                }
             }
 
-            if last_level_emit.elapsed() >= Duration::from_millis(250) {
-                last_level_emit = Instant::now();
-                let _ = event_tx.send(StreamEvent::AudioLevel {
-                    session_id,
-                    speaker,
-                    rms,
-                    speaking,
-                });
+            if let Some(w) = wav_writer.take() {
+                let _ = w.finalize();
             }
-        }
-
-        // Stream closed — flush any trailing speech utterance.
-        if let Some(final_seg) = vad.flush() {
-            let _ = segment_tx.send(final_seg);
+            if let Some(final_seg) = vad.flush() {
+                let _ = segment_tx.send(final_seg);
+            }
         }
     })
 }

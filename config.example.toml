@@ -22,7 +22,7 @@ capture_system_default = true
 # Optional device substring filters (run `voxtray devices` to see names):
 # mic_device = "MacBook Pro Microphone"
 # system_device = "BlackHole 2ch"
-vad_rms_threshold = 0.012
+vad_rms_threshold = 0.005
 vad_silence_ms = 850
 vad_min_speech_ms = 350
 vad_max_chunk_ms = 25000

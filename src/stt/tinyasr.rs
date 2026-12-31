@@ -1,6 +1,6 @@
 use crate::config::AppConfig;
 use crate::models::AudioSegment;
-use crate::stt::{Transcriber, TranscriptionResult};
+use crate::stt::{LiveUtterance, Transcriber, TranscriptionResult};
 use anyhow::{anyhow, Context, Result};
 use async_trait::async_trait;
 use flate2::read::GzDecoder;
@@ -8,6 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "tinyasr")]
 use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
 
 /// Pinned Apache-2.0 commit of `dkaraush/tinyasr` used as fallback mirror for model packs.
 const TINYASR_GH_REV: &str = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84";
@@ -108,15 +109,13 @@ async fn download_and_gunzip(gz_filename: &str, dest: &Path) -> Result<()> {
     let mut gz_bytes = None;
     for url in &urls {
         match client.get(url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                match resp.bytes().await {
-                    Ok(b) => {
-                        gz_bytes = Some(b);
-                        break;
-                    }
-                    Err(e) => last_err = Some(anyhow!("failed reading body from {url}: {e}")),
+            Ok(resp) if resp.status().is_success() => match resp.bytes().await {
+                Ok(b) => {
+                    gz_bytes = Some(b);
+                    break;
                 }
-            }
+                Err(e) => last_err = Some(anyhow!("failed reading body from {url}: {e}")),
+            },
             Ok(resp) => {
                 last_err = Some(anyhow!("HTTP {} downloading {url}", resp.status()));
             }
@@ -150,6 +149,10 @@ async fn download_and_gunzip(gz_filename: &str, dest: &Path) -> Result<()> {
 }
 
 /// Pure-Rust offline speech-to-text provider backed by Telegram's TinyASR (`dkaraush/tinyasr`).
+///
+/// Uses `tinyasr::Session` with built-in neural **Silero VAD**, end-of-turn detection,
+/// full-context beam-4 second-pass decoding, and guaranteed `finish()` flushing for live
+/// recordings — eliminating energy-threshold VAD speech drops on quiet microphones.
 pub struct TinyAsrTranscriber {
     model_pack: String,
     #[allow(dead_code)]
@@ -190,6 +193,93 @@ impl TinyAsrTranscriber {
             models_cache: Arc::new(Mutex::new(None)),
         }
     }
+
+    #[cfg(feature = "tinyasr")]
+    fn load_models(&self) -> Result<Arc<tinyasr::Models>> {
+        if !self.model_path.exists() || !self.vad_path.exists() {
+            return Err(anyhow!(
+                "TinyASR pack '{}' (or silero_vad.onnx) not found at {}. Run `voxtray model download {}` or POST /api/v1/models/download to download the offline pack once.",
+                self.model_pack,
+                self.model_path.display(),
+                self.model_pack
+            ));
+        }
+
+        let mut guard = self
+            .models_cache
+            .lock()
+            .expect("tinyasr models mutex poisoned");
+        if let Some(existing) = guard.as_ref() {
+            return Ok(existing.clone());
+        }
+
+        let mut loaded = tinyasr::Models::load_file(&self.model_path, &self.vad_path)
+            .map_err(|e| anyhow!("failed to load TinyASR model pack: {e}"))?;
+        loaded.set_threads(self.threads);
+        if self.para_path.exists() {
+            let _ = loaded.set_para_file(Some(self.para_path.as_path()));
+        }
+        let arc = Arc::new(loaded);
+        *guard = Some(arc.clone());
+        Ok(arc)
+    }
+
+    #[cfg(feature = "tinyasr")]
+    fn pick_language(models: &tinyasr::Models, requested: &str) -> String {
+        let supported = models.langs();
+        if supported.iter().any(|c| c.eq_ignore_ascii_case(requested)) {
+            requested.to_string()
+        } else if let Some(prefix_match) = supported.iter().find(|c| {
+            c.split(['-', '_'])
+                .next()
+                .is_some_and(|b| b.eq_ignore_ascii_case(requested))
+        }) {
+            (*prefix_match).to_string()
+        } else {
+            supported.first().copied().unwrap_or("en").to_string()
+        }
+    }
+}
+
+#[cfg(feature = "tinyasr")]
+fn words_to_utterance(words: &[tinyasr::Word], lang: &str) -> Option<LiveUtterance> {
+    let mut text = String::new();
+    let mut start_s: Option<f32> = None;
+    let mut end_s: f32 = 0.0;
+
+    for w in words {
+        let tok = w.text.as_str();
+        if tok.is_empty() {
+            continue;
+        }
+        if start_s.is_none() {
+            start_s = Some(w.start);
+        }
+        if w.end > end_s {
+            end_s = w.end;
+        }
+        if !text.is_empty() && !w.join && !text.ends_with('\n') {
+            text.push(' ');
+        }
+        text.push_str(tok);
+    }
+
+    let cleaned = text.trim().to_string();
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    let start_ms = (start_s.unwrap_or(0.0).max(0.0) * 1000.0).round() as i64;
+    let end_ms = ((end_s.max(start_s.unwrap_or(0.0)) * 1000.0).round() as i64).max(start_ms + 100);
+
+    Some(LiveUtterance {
+        text: cleaned,
+        start_ms,
+        end_ms,
+        confidence: None,
+        language: Some(lang.to_string()),
+        provider: "tinyasr".into(),
+    })
 }
 
 #[async_trait]
@@ -198,24 +288,76 @@ impl Transcriber for TinyAsrTranscriber {
         "tinyasr"
     }
 
+    fn supports_live_stream(&self) -> bool {
+        cfg!(feature = "tinyasr")
+    }
+
+    #[allow(unused_variables, unused_mut)]
+    fn run_live_stream(
+        &self,
+        language_hint: Option<String>,
+        mut pcm_rx: mpsc::UnboundedReceiver<Vec<f32>>,
+        out_tx: mpsc::UnboundedSender<LiveUtterance>,
+    ) -> Result<()> {
+        #[cfg(feature = "tinyasr")]
+        {
+            let models = self.load_models()?;
+            let requested_lang = language_hint
+                .filter(|l| !l.trim().is_empty() && l != "auto")
+                .unwrap_or_else(|| self.default_language.clone());
+            let lang = Self::pick_language(&models, &requested_lang);
+
+            let opts = tinyasr::Options {
+                beam: self.beam,
+                ..Default::default()
+            };
+            let mut session = tinyasr::Session::new(&models, &lang, opts)
+                .map_err(|e| anyhow!("failed to initialize live TinyASR session: {e}"))?;
+
+            if !self.hotwords.is_empty() {
+                let refs: Vec<&str> = self.hotwords.iter().map(|s| s.as_str()).collect();
+                session.set_context_phrases(&refs, tinyasr::DEFAULT_CONTEXT_SCORE);
+            }
+
+            let emit_events = |events: Vec<tinyasr::Event>| {
+                for ev in events {
+                    if let tinyasr::Event::Commit(words) = ev {
+                        if let Some(utt) = words_to_utterance(&words, &lang) {
+                            let _ = out_tx.send(utt);
+                        }
+                    }
+                }
+            };
+
+            // Feed continuous 16kHz PCM chunks through Silero VAD + streaming + beam-4 second pass.
+            while let Some(pcm) = pcm_rx.blocking_recv() {
+                if pcm.is_empty() {
+                    continue;
+                }
+                emit_events(session.push(&pcm));
+            }
+
+            // Guaranteed stop flush: append 0.8s tail silence so final syllables close cleanly,
+            // then run Session::finish() which re-decodes and commits all remaining words.
+            emit_events(session.push(&vec![0.0f32; 12_800]));
+            emit_events(session.finish());
+            Ok(())
+        }
+
+        #[cfg(not(feature = "tinyasr"))]
+        {
+            Err(anyhow!(
+                "built without embedded `tinyasr` feature (pack '{}').",
+                self.model_pack
+            ))
+        }
+    }
+
     #[allow(unused_variables)]
     async fn transcribe(&self, audio: &AudioSegment) -> Result<TranscriptionResult> {
         #[cfg(feature = "tinyasr")]
         {
-            if !self.model_path.exists() || !self.vad_path.exists() {
-                return Err(anyhow!(
-                    "TinyASR pack '{}' (or silero_vad.onnx) not found at {}. Run `voxtray model download {}` or POST /api/v1/models/download to download the offline pack once.",
-                    self.model_pack,
-                    self.model_path.display(),
-                    self.model_pack
-                ));
-            }
-
-            let cache = self.models_cache.clone();
-            let model_path = self.model_path.clone();
-            let vad_path = self.vad_path.clone();
-            let para_path = self.para_path.clone();
-            let threads = self.threads;
+            let models = self.load_models()?;
             let beam = self.beam;
             let hotwords = self.hotwords.clone();
             let requested_lang = audio
@@ -227,43 +369,7 @@ impl Transcriber for TinyAsrTranscriber {
 
             let (text, used_lang) =
                 tokio::task::spawn_blocking(move || -> Result<(String, String)> {
-                    let models = {
-                        let mut guard = cache.lock().expect("tinyasr models mutex poisoned");
-                        if let Some(existing) = guard.as_ref() {
-                            existing.clone()
-                        } else {
-                            let mut loaded = tinyasr::Models::load_file(&model_path, &vad_path)
-                                .map_err(|e| anyhow!("failed to load TinyASR model pack: {e}"))?;
-                            loaded.set_threads(threads);
-                            if para_path.exists() {
-                                let _ = loaded.set_para_file(Some(para_path.as_path()));
-                            }
-                            let arc = Arc::new(loaded);
-                            *guard = Some(arc.clone());
-                            arc
-                        }
-                    };
-
-                    // Pick the requested language if present in this pack; else fall back to the pack's primary language.
-                    let supported = models.langs();
-                    let lang = if supported
-                        .iter()
-                        .any(|c| c.eq_ignore_ascii_case(&requested_lang))
-                    {
-                        requested_lang
-                    } else if let Some(prefix_match) = supported.iter().find(|c| {
-                        c.split(['-', '_'])
-                            .next()
-                            .is_some_and(|b| b.eq_ignore_ascii_case(&requested_lang))
-                    }) {
-                        (*prefix_match).to_string()
-                    } else {
-                        supported
-                            .first()
-                            .copied()
-                            .unwrap_or("en")
-                            .to_string()
-                    };
+                    let lang = Self::pick_language(&models, &requested_lang);
 
                     let mut tx = tinyasr::Transcription::new(&models, &lang, beam)
                         .map_err(|e| anyhow!("failed to start TinyASR transcription: {e}"))?;
@@ -273,9 +379,9 @@ impl Transcriber for TinyAsrTranscriber {
                         tx.set_context_phrases(&refs, tinyasr::DEFAULT_CONTEXT_SCORE);
                     }
 
-                    // Pad slightly with trailing silence (0.4s) so Silero VAD + end-of-turn cleanly closes short utterances.
+                    // Pad with 0.8s trailing silence so Silero VAD + end-of-turn cleanly closes short utterances.
                     tx.push(&samples);
-                    tx.push(&vec![0.0f32; 6_400]);
+                    tx.push(&vec![0.0f32; 12_800]);
                     tx.finish();
 
                     let mut out = String::new();

@@ -21,8 +21,10 @@ use uuid::Uuid;
 struct ActiveRecording {
     session: Session,
     capture: ActiveCapture,
+    utterance_tx: Option<mpsc::UnboundedSender<(Speaker, crate::stt::LiveUtterance)>>,
     segment_tx: Option<mpsc::UnboundedSender<AudioSegment>>,
-    worker_handle: tokio::task::JoinHandle<()>,
+    utterance_worker: tokio::task::JoinHandle<()>,
+    segment_worker: tokio::task::JoinHandle<()>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -296,6 +298,8 @@ impl AppEngine {
         };
         self.storage.create_session(&session)?;
 
+        let (utterance_tx, mut utterance_rx) =
+            mpsc::unbounded_channel::<(Speaker, crate::stt::LiveUtterance)>();
         let (segment_tx, mut segment_rx) = mpsc::unbounded_channel::<AudioSegment>();
 
         let capture = ActiveCapture::start(
@@ -313,13 +317,45 @@ impl AppEngine {
                 audio_cfg: cfg.audio.clone(),
                 save_wav_path,
             },
+            transcriber.clone(),
+            utterance_tx.clone(),
             segment_tx.clone(),
             self.events.sender(),
         )?;
 
+        let storage_live = self.storage.clone();
+        let events_live = self.events.clone();
+        let utterance_worker = tokio::spawn(async move {
+            while let Some((speaker, utt)) = utterance_rx.recv().await {
+                let text = utt.text.trim().to_string();
+                if text.is_empty() {
+                    continue;
+                }
+                let seq = storage_live.next_segment_seq(session_id).unwrap_or(1);
+                let seg = TranscriptSegment {
+                    id: Uuid::new_v4(),
+                    session_id,
+                    seq,
+                    speaker,
+                    text,
+                    start_ms: utt.start_ms,
+                    end_ms: utt.end_ms,
+                    confidence: utt.confidence,
+                    language: utt.language,
+                    provider: utt.provider,
+                    created_at: Utc::now(),
+                };
+                if let Err(e) = storage_live.insert_segment(&seg) {
+                    error!(error = %e, "failed to save live transcript segment");
+                    continue;
+                }
+                events_live.publish(StreamEvent::SegmentCreated { segment: seg });
+            }
+        });
+
         let storage = self.storage.clone();
         let events = self.events.clone();
-        let worker_handle = tokio::spawn(async move {
+        let segment_worker = tokio::spawn(async move {
             while let Some(audio_seg) = segment_rx.recv().await {
                 match transcriber.transcribe(&audio_seg).await {
                     Ok(res) => {
@@ -369,8 +405,10 @@ impl AppEngine {
         *active_guard = Some(ActiveRecording {
             session: session.clone(),
             capture,
+            utterance_tx: Some(utterance_tx),
             segment_tx: Some(segment_tx),
-            worker_handle,
+            utterance_worker,
+            segment_worker,
         });
 
         self.events.publish(StreamEvent::SessionStarted { session });
@@ -390,11 +428,13 @@ impl AppEngine {
         };
 
         let session_id = act.session.id;
-        // 1. Stop audio streams and flush VAD buffers into `segment_tx`.
+        // 1. Stop audio streams, finalize WAV writers, and flush live TinyASR Sessions / VAD buffers.
         act.capture.stop().await;
-        // 2. Drop the channel sender so the transcription worker drains remaining items and exits.
+        // 2. Drop both senders so both workers drain 100% of remaining flushed segments before returning.
+        drop(act.utterance_tx.take());
         drop(act.segment_tx.take());
-        let _ = act.worker_handle.await;
+        let _ = act.utterance_worker.await;
+        let _ = act.segment_worker.await;
 
         let ended_at = Utc::now();
         self.storage

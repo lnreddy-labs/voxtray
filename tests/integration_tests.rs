@@ -87,6 +87,51 @@ fn vad_segments_speech_and_flushes_trailing_audio() {
     assert_eq!(flushed.speaker, Speaker::Remote);
 }
 
+#[test]
+fn vad_handles_long_quiet_multi_utterance_and_short_trailing_flush() {
+    // Reproduces a real laptop mic with room noise (~0.003 RMS), a louder first phrase,
+    // followed by quieter phrases across 20+ seconds and a short trailing word (~120ms) right before stop.
+    let cfg = AudioConfig::default();
+    let sid = Uuid::new_v4();
+    let mut vad = VadSegmenter::new(sid, Speaker::Me, &cfg, Some("en".into()));
+
+    let room_noise = |ms: usize| -> Vec<f32> {
+        let n = (16_000 * ms) / 1000;
+        (0..n).map(|i| (i as f32 * 0.13).sin() * 0.0025).collect()
+    };
+    let voice = |ms: usize, amp: f32| -> Vec<f32> {
+        let n = (16_000 * ms) / 1000;
+        (0..n).map(|i| (i as f32 * 0.09).sin() * amp).collect()
+    };
+
+    let mut total_emitted = Vec::new();
+    // 2s room noise -> 3s louder phrase -> 1.5s pause -> 4s quieter phrase -> 1.5s pause -> 4s quieter phrase -> 1.5s pause -> 120ms trailing word ("Then.") -> immediate stop
+    for chunk in [
+        room_noise(2000),
+        voice(3000, 0.08),
+        room_noise(1500),
+        voice(4000, 0.015),
+        room_noise(1500),
+        voice(4000, 0.014),
+        room_noise(1500),
+        voice(120, 0.015),
+    ] {
+        let (segs, _, _) = vad.push_samples(&chunk);
+        total_emitted.extend(segs);
+    }
+    if let Some(tail) = vad.flush() {
+        total_emitted.push(tail);
+    }
+
+    assert_eq!(
+        total_emitted.len(),
+        4,
+        "expected all 3 utterances plus short trailing word flushed on stop, got {}",
+        total_emitted.len()
+    );
+    assert!(total_emitted.last().unwrap().start_ms >= 16_000);
+}
+
 #[tokio::test]
 async fn full_api_lifecycle_fts_search_and_export_formats() {
     let engine = test_engine(None);

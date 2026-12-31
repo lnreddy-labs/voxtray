@@ -133,7 +133,7 @@ impl Default for AudioConfig {
             capture_system_default: true,
             mic_device: None,
             system_device: None,
-            vad_rms_threshold: 0.012,
+            vad_rms_threshold: 0.005,
             vad_silence_ms: 850,
             vad_min_speech_ms: 350,
             vad_max_chunk_ms: 25_000,
