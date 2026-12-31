@@ -10,13 +10,13 @@ use voxtray::config::AppConfig;
 use voxtray::engine::AppEngine;
 use voxtray::models::StartRecordingRequest;
 use voxtray::storage::Storage;
-use voxtray::stt::{download_whisper_model, KNOWN_WHISPER_MODELS};
+use voxtray::stt::tinyasr::{download_tinyasr_pack, resolve_pack_alias, KNOWN_TINYASR_PACKS};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "voxtray",
     version,
-    about = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with APIs for Jarvis"
+    about = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with native MCP & APIs for Jarvis"
 )]
 struct Cli {
     /// Path to TOML configuration file.
@@ -29,7 +29,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Run the VoxTray daemon (system tray + Axum HTTP/WS/SSE API). This is the default command.
+    /// Run the VoxTray daemon (system tray + Axum HTTP/WS/SSE/MCP server). This is the default command.
     Run {
         /// Run without a system tray icon (headless daemon / server mode).
         #[arg(long)]
@@ -40,7 +40,7 @@ enum Commands {
         /// Override HTTP bind port (default: 4829).
         #[arg(long)]
         port: Option<u16>,
-        /// Override STT provider (local_whisper, openai, deepgram, gemini, mock).
+        /// Override STT provider (tinyasr, openai, deepgram, gemini, mock).
         #[arg(long)]
         provider: Option<String>,
         /// Immediately begin dual-channel recording on startup.
@@ -63,7 +63,7 @@ enum Commands {
     },
     /// List detected microphone and system loopback audio devices.
     Devices,
-    /// Manage local offline Whisper GGML models.
+    /// Manage local offline Telegram TinyASR language packs (~30–38 MiB each, Apache-2.0).
     Model {
         #[command(subcommand)]
         action: ModelAction,
@@ -77,11 +77,11 @@ enum Commands {
 
 #[derive(Subcommand, Debug)]
 enum ModelAction {
-    /// List known & locally installed Whisper models.
+    /// List known & locally installed TinyASR language packs.
     List,
-    /// Download a Whisper GGML model from HuggingFace (e.g. `base.en`, `small.en`, `large-v3-turbo`).
+    /// Download a TinyASR language pack + Silero VAD (e.g. `en`, `hi`, `te`, `en-es-it-pt`, `hi-mr-ur`, `ta-te-kn-ml`).
     Download {
-        #[arg(default_value = "base.en")]
+        #[arg(default_value = "en")]
         name: String,
     },
 }
@@ -150,21 +150,33 @@ fn main() -> Result<()> {
                 .enable_all()
                 .build()?;
             rt.block_on(async move {
-                let dir = cfg.models_dir();
+                let dir = cfg.tinyasr_dir();
                 match action {
                     ModelAction::List => {
-                        println!("Models directory: {}", dir.display());
-                        for name in KNOWN_WHISPER_MODELS {
-                            let path = dir.join(format!("ggml-{name}.bin"));
+                        let vad_path = cfg.tinyasr_vad_path();
+                        println!("TinyASR models directory: {}", dir.display());
+                        println!(
+                            "Silero VAD: [{}] {}",
+                            if vad_path.exists() { "installed" } else { "not downloaded" },
+                            vad_path.display()
+                        );
+                        println!();
+                        for (name, desc) in KNOWN_TINYASR_PACKS {
+                            let path = dir.join(format!("{name}.tzf"));
                             let status = if path.exists() { "installed" } else { "available" };
-                            println!("  {name:<16} [{status}] {}", path.display());
+                            println!("  {name:<20} [{status:<9}] {desc}");
                         }
                         Ok(())
                     }
                     ModelAction::Download { name } => {
-                        println!("Downloading Whisper GGML model '{name}' into {}...", dir.display());
-                        let path = download_whisper_model(&name, &dir).await?;
-                        println!("Model ready at {}", path.display());
+                        let canonical = resolve_pack_alias(&name);
+                        println!(
+                            "Downloading TinyASR pack '{canonical}' + Silero VAD into {}...",
+                            dir.display()
+                        );
+                        let (model_path, vad_path) = download_tinyasr_pack(&name, &dir).await?;
+                        println!("Pack ready: {}", model_path.display());
+                        println!("VAD ready:  {}", vad_path.display());
                         Ok(())
                     }
                 }

@@ -92,7 +92,7 @@ pub fn run_tray_loop(
     let toggle_rec_item = MenuItem::new("Start Recording", true, None);
     let pause_item = MenuItem::new("Pause Recording", false, None);
 
-    let prov_local = MenuItem::new("Local Whisper (Offline)", true, None);
+    let prov_local = MenuItem::new("TinyASR (Offline)", true, None);
     let prov_openai = MenuItem::new("OpenAI Whisper", true, None);
     let prov_deepgram = MenuItem::new("Deepgram Nova", true, None);
     let prov_gemini = MenuItem::new("Google Gemini", true, None);
@@ -227,8 +227,8 @@ pub fn run_tray_loop(
                             });
                         }
                     } else if id == prov_local_id {
-                        if let Err(e) = engine.set_provider("local_whisper") {
-                            warn!(error = %e, "failed to switch to local_whisper");
+                        if let Err(e) = engine.set_provider("tinyasr") {
+                            warn!(error = %e, "failed to switch to tinyasr");
                         }
                     } else if id == prov_openai_id {
                         if let Err(e) = engine.set_provider("openai") {

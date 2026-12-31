@@ -1,37 +1,39 @@
 # VoxTray
 
-**Cross-platform tray-only dual-channel audio transcription daemon built in Rust** with a native **MCP (Model Context Protocol) server** (both `stdio` and Streamable HTTP `/mcp`) plus REST, WebSocket, SSE, and HMAC-signed Webhook APIs — designed for proactive AI assistants like **Jarvis**.
+**Cross-platform, 100% pure-Rust tray-only dual-channel audio transcription daemon** powered by **Telegram's TinyASR** (Apache 2.0, ~32–38 MB offline INT4 packs, zero C++/CMake dependencies) with a native **MCP (Model Context Protocol) server** (both `stdio` and Streamable HTTP `/mcp`) plus REST, WebSocket, SSE, and HMAC-signed Webhook APIs — designed for proactive AI assistants like **Jarvis**.
 
 - **Tray-only native binary** — Zero main windows, zero macOS Dock icon (`ActivationPolicy::Accessory`), programmatic status icons (Idle / Recording / Paused), and graceful `--headless` daemon mode.
 - **Native Rust MCP server (no Python required)** — Connect Jarvis directly via **`voxtray mcp`** (stdio) or **`http://127.0.0.1:4829/mcp`** (Streamable HTTP JSON-RPC 2.0) with 14 tools, 5 live resources, and 2 built-in prompts.
 - **Dual-channel speaker separation** — Simultaneously captures your **microphone (`me`)** and **system/desktop loopback audio (`remote`)** through independent adaptive VAD segmenters so both sides of meetings, calls, and recordings are accurately labeled.
-- **Offline-first + pluggable Cloud STT** — Embedded native **`whisper.cpp`** (`local_whisper`, 100% offline default) with optional local `faster-whisper-server` delegation and hot-swappable **OpenAI Whisper**, **Deepgram Nova**, and **Google Gemini** providers.
+- **Ultra-lightweight pure-Rust offline STT (`tinyasr`) + optional Cloud fallbacks** — Embeds Telegram's Apache-2.0 **TinyASR** (`dkaraush/tinyasr`) with Silero VAD, CPU SIMD kernels, hotword context biasing, and ~32–38 MB language packs across 75 languages (including English, Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, and more), plus hot-swappable **OpenAI**, **Deepgram**, and **Google Gemini** cloud providers.
 - **Persistent SQLite + FTS5 archive** — Every session and utterance is indexed in SQLite FTS5 with BM25 full-text search, speaker filtering, and `json` / `text` / `markdown` / `srt` transcript exports.
 
 ---
 
 ## Quick Start
 
-### 1. Build
+### 1. Build (Pure Rust — No CMake or C++ Required!)
 
 **Prerequisites by OS:**
-- **Windows 10/11**: Rust toolchain + MSVC Build Tools + CMake/LLVM (for embedded `whisper-rs`). System loopback works **out of the box** via WASAPI.
-- **macOS**: Rust toolchain + Xcode Command Line Tools + `cmake`. For system audio loopback, install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`) and route audio through a **Multi-Output Device** in *Audio MIDI Setup*.
-- **Linux**: Rust toolchain + `cmake` + `clang` + `libclang-dev` + `libasound2-dev` + `libgtk-3-dev` + `libayatana-appindicator3-dev` + `libxdo-dev` (and `pulseaudio-utils` / `pipewire-pulse` for automatic `@DEFAULT_MONITOR@` capture).
+- **Windows 10/11**: Rust toolchain (`>= 1.85`). System loopback works **out of the box** via WASAPI.
+- **macOS**: Rust toolchain (`>= 1.85`). For system audio loopback, install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`) and route audio through a **Multi-Output Device** in *Audio MIDI Setup*.
+- **Linux**: Rust toolchain (`>= 1.85`) + `libasound2-dev` + `libgtk-3-dev` + `libayatana-appindicator3-dev` + `libxdo-dev` (and `pulseaudio-utils` / `pipewire-pulse` for automatic `@DEFAULT_MONITOR@` capture).
 
 ```bash
 cargo build --release
 ```
 
-> **Tip**: To build without compiling embedded `whisper.cpp` (e.g., if using OpenAI/Deepgram/Gemini or a local `faster-whisper-server`), build with `--no-default-features --features tray`.
-
-### 2. Download an Offline Whisper Model (Default Mode)
+### 2. Download a TinyASR Offline Language Pack (~32 MB + 1.9 MB Silero VAD)
 
 ```bash
-./target/release/voxtray model download base.en
-```
+# English (+ Spanish, Italian, Portuguese) — ~32 MiB
+./target/release/voxtray model download en
 
-Available models: `tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large-v3-turbo`, `large-v3`.
+# Other packs (short aliases work automatically):
+#   voxtray model download hi   -> hi-mr-ur (Hindi, Marathi, Urdu)
+#   voxtray model download te   -> ta-te-kn-ml (Tamil, Telugu, Kannada, Malayalam)
+#   voxtray model list          -> list all supported packs
+```
 
 ### 3. Run the Tray App
 
@@ -107,7 +109,7 @@ If `VOXTRAY_API_KEY` (or `server.auth_token`) is configured, include `Authorizat
 | `voxtray_get_recent_context` | Prompt-ready transcript of everything spoken over the last `N` minutes (default `15`) |
 | `voxtray_transcribe_wav_file` | Transcribe any local `.wav` file into the searchable archive |
 | `voxtray_manage_webhooks` | List, create, delete, or test HMAC-signed push webhooks (`list`, `create`, `delete`, `test`) |
-| `voxtray_set_provider` | Hot-swap active STT provider (`local_whisper`, `openai`, `deepgram`, `gemini`) |
+| `voxtray_set_provider` | Hot-swap active STT provider (`tinyasr`, `openai`, `deepgram`, `gemini`) |
 
 ### Exposed MCP Resources & Prompts
 - **Resources**:
@@ -123,8 +125,6 @@ If `VOXTRAY_API_KEY` (or `server.auth_token`) is configured, include `Authorizat
 ---
 
 ## REST, WebSocket, SSE & Webhook API (`http://127.0.0.1:4829`)
-
-In addition to MCP, VoxTray exposes standard HTTP/WS/SSE APIs for event-driven automations and proactive push webhooks:
 
 - **MCP**: `POST /mcp`
 - **Recording**: `POST /api/v1/recording/{start,stop,pause,resume,toggle}`

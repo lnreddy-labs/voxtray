@@ -233,7 +233,7 @@ fn tool_definitions() -> Value {
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "capture_mic": { "type": "boolean", "description": "Capture local microphone ('me'). Default true." },
                     "capture_system": { "type": "boolean", "description": "Capture system loopback audio ('remote'). Default true." },
-                    "provider": { "type": "string", "enum": ["local_whisper", "openai", "deepgram", "gemini", "mock"] },
+                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] },
                     "language": { "type": "string", "description": "Optional ISO-639-1 language hint, e.g. 'en' or 'auto'." },
                     "save_audio": { "type": "boolean", "description": "Also archive 16kHz WAV file on disk." }
                 }
@@ -328,7 +328,7 @@ fn tool_definitions() -> Value {
                     "session_id": { "type": "string", "description": "Optional existing session UUID to append into." },
                     "title": { "type": "string" },
                     "speaker": { "type": "string", "enum": ["me", "remote", "mixed"], "default": "mixed" },
-                    "provider": { "type": "string", "enum": ["local_whisper", "openai", "deepgram", "gemini", "mock"] },
+                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] },
                     "language": { "type": "string" }
                 }
             }
@@ -359,7 +359,7 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "required": ["provider"],
                 "properties": {
-                    "provider": { "type": "string", "enum": ["local_whisper", "openai", "deepgram", "gemini", "mock"] }
+                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] }
                 }
             }
         }

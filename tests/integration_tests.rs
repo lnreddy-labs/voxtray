@@ -492,13 +492,13 @@ async fn live_websocket_and_sse_streams_receive_realtime_segments() {
     // Verify runtime provider switching via PATCH /api/v1/config/provider
     let resp = reqwest::Client::new()
         .patch(format!("http://{addr}/api/v1/config/provider"))
-        .json(&serde_json::json!({ "provider": "local_whisper" }))
+        .json(&serde_json::json!({ "provider": "tinyasr" }))
         .send()
         .await
         .unwrap();
     assert_eq!(resp.status(), reqwest::StatusCode::OK);
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(body["provider"], "local_whisper");
+    assert_eq!(body["provider"], "tinyasr");
 
     engine.stop_recording().await.unwrap();
     server.abort();

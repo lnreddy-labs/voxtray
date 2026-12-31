@@ -7,7 +7,7 @@
 [server]
 host = "127.0.0.1"
 port = 4829
-# Optional Bearer token for securing API calls (or set VOXTRAY_API_KEY env var)
+# Optional Bearer token for securing API & MCP calls (or set VOXTRAY_API_KEY env var)
 # auth_token = "jarvis-secret-token"
 allow_cors_origins = ["*"]
 
@@ -29,19 +29,21 @@ vad_max_chunk_ms = 25000
 vad_pre_roll_ms = 300
 
 [stt]
-# Active provider: "local_whisper" (offline default) | "openai" | "deepgram" | "gemini"
-provider = "local_whisper"
+# Active provider: "tinyasr" (pure-Rust offline default) | "openai" | "deepgram" | "gemini"
+provider = "tinyasr"
+# Target language code inside the loaded TinyASR pack (e.g. "en", "hi", "te", "ta", "es")
 language = "en"
 
-[stt.local_whisper]
-# Download via: voxtray model download base.en
-model_name = "base.en"
+[stt.tinyasr]
+# Download via: voxtray model download en (or hi, te, ta, fr-de, etc.)
+model_pack = "en-es-it-pt"
 threads = 4
-# Optional: point to a local faster-whisper-server / speaches GPU server instead of embedded whisper.cpp:
-# server_url = "http://127.0.0.1:8000/v1"
+beam = 4
+# Context biasing hotwords to boost names/acronyms during decoding:
+hotwords = ["Jarvis", "VoxTray"]
 
 [stt.openai]
-# Or set OPENAI_API_KEY env var
+# Or set OPENAI_API_KEY env var (also supports any OpenAI-compatible STT server via base_url)
 # api_key = "sk-..."
 base_url = "https://api.openai.com/v1"
 model = "whisper-1"

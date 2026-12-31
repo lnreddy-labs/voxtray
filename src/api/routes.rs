@@ -4,7 +4,7 @@ use crate::models::{
     WebhookConfig,
 };
 use crate::storage::{ListSessionsFilter, SearchQuery};
-use crate::stt::{download_whisper_model, KNOWN_WHISPER_MODELS};
+use crate::stt::tinyasr::{download_tinyasr_pack, resolve_pack_alias, KNOWN_TINYASR_PACKS};
 use axum::body::Bytes;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
@@ -673,24 +673,30 @@ pub async fn set_provider(
 
 pub async fn list_models(State(engine): State<SharedEngine>) -> Json<serde_json::Value> {
     let cfg = engine.config_snapshot();
-    let dir = cfg.models_dir();
-    let models: Vec<serde_json::Value> = KNOWN_WHISPER_MODELS
+    let dir = cfg.tinyasr_dir();
+    let active_pack = resolve_pack_alias(&cfg.stt.tinyasr.model_pack);
+    let vad_path = cfg.tinyasr_vad_path();
+    let models: Vec<serde_json::Value> = KNOWN_TINYASR_PACKS
         .iter()
-        .map(|name| {
-            let path = dir.join(format!("ggml-{name}.bin"));
+        .map(|(name, desc)| {
+            let path = dir.join(format!("{name}.tzf"));
             let installed = path.exists();
             let size_bytes = std::fs::metadata(&path).map(|m| m.len()).ok();
             serde_json::json!({
                 "name": name,
+                "description": desc,
                 "installed": installed,
                 "path": path,
                 "size_bytes": size_bytes,
-                "active": cfg.stt.local_whisper.model_name == *name,
+                "active": active_pack == *name,
             })
         })
         .collect();
     Json(serde_json::json!({
+        "engine": "tinyasr",
         "models_dir": dir,
+        "vad_installed": vad_path.exists(),
+        "vad_path": vad_path,
         "models": models
     }))
 }
@@ -704,13 +710,14 @@ pub async fn download_model(
     State(engine): State<SharedEngine>,
     Json(body): Json<DownloadModelRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let dir = engine.config_snapshot().models_dir();
-    let path = download_whisper_model(&body.model, &dir)
+    let dir = engine.config_snapshot().tinyasr_dir();
+    let (model_path, vad_path) = download_tinyasr_pack(&body.model, &dir)
         .await
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
     Ok(Json(serde_json::json!({
-        "model": body.model,
-        "path": path,
+        "model": resolve_pack_alias(&body.model),
+        "path": model_path,
+        "vad_path": vad_path,
         "installed": true
     })))
 }

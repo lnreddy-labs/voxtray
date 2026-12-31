@@ -18,7 +18,7 @@ pub struct AppConfig {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    /// Optional Bearer token required on all `/api/v1/*` requests (except `/api/v1/health`).
+    /// Optional Bearer token required on all `/api/v1/*` and `/mcp` requests (except `/api/v1/health`).
     /// Can also be set via `VOXTRAY_API_KEY`.
     pub auth_token: Option<String>,
     pub allow_cors_origins: Vec<String>,
@@ -57,11 +57,11 @@ pub struct AudioConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SttConfig {
-    /// Active provider: "local_whisper" | "openai" | "deepgram" | "gemini" | "mock"
+    /// Active provider: "tinyasr" (offline default) | "openai" | "deepgram" | "gemini" | "mock"
     pub provider: String,
-    /// Optional ISO-639-1 language hint (e.g. "en"), or None for auto-detect.
+    /// Target language code for TinyASR / cloud hints (e.g. "en", "hi", "te", "ta", "es").
     pub language: Option<String>,
-    pub local_whisper: LocalWhisperConfig,
+    pub tinyasr: TinyAsrConfig,
     pub openai: OpenAiSttConfig,
     pub deepgram: DeepgramSttConfig,
     pub gemini: GeminiSttConfig,
@@ -69,15 +69,22 @@ pub struct SttConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
-pub struct LocalWhisperConfig {
-    /// Whisper GGML model name (tiny.en, base.en, small.en, medium.en, large-v3-turbo, etc.)
-    pub model_name: String,
-    /// Explicit path to a GGML `.bin` model file. Defaults to `<models_dir>/ggml-<model_name>.bin`.
+pub struct TinyAsrConfig {
+    /// TinyASR language pack name or alias (e.g. "en-es-it-pt", "hi-mr-ur", "ta-te-kn-ml").
+    pub model_pack: String,
+    /// Explicit path to an uncompressed `.tzf` model file.
+    /// Defaults to `<models_dir>/tinyasr/<model_pack>.tzf`.
     pub model_path: Option<PathBuf>,
-    /// Optional local OpenAI-compatible whisper server URL (e.g. faster-whisper-server / speaches)
-    /// used automatically if set or when built without native `local-whisper` feature.
-    pub server_url: Option<String>,
-    pub threads: i32,
+    /// Explicit path to `silero_vad.onnx`. Defaults to `<models_dir>/tinyasr/silero_vad.onnx`.
+    pub vad_path: Option<PathBuf>,
+    /// Optional path to `tinypar.tpar` paragraph segmentation model.
+    pub para_path: Option<PathBuf>,
+    /// CPU threads for TinyASR SIMD inference (results are identical across thread counts).
+    pub threads: usize,
+    /// Beam width for full-context second-pass decoding (default: 4; 1 = fastest greedy).
+    pub beam: usize,
+    /// Optional hotword/context biasing phrases (e.g. ["Jarvis", "VoxTray", teammate names]).
+    pub hotwords: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,9 +184,9 @@ impl Default for AudioConfig {
 impl Default for SttConfig {
     fn default() -> Self {
         Self {
-            provider: "local_whisper".into(),
+            provider: "tinyasr".into(),
             language: Some("en".into()),
-            local_whisper: LocalWhisperConfig::default(),
+            tinyasr: TinyAsrConfig::default(),
             openai: OpenAiSttConfig::default(),
             deepgram: DeepgramSttConfig::default(),
             gemini: GeminiSttConfig::default(),
@@ -187,13 +194,16 @@ impl Default for SttConfig {
     }
 }
 
-impl Default for LocalWhisperConfig {
+impl Default for TinyAsrConfig {
     fn default() -> Self {
         Self {
-            model_name: "base.en".into(),
+            model_pack: "en-es-it-pt".into(),
             model_path: None,
-            server_url: None,
+            vad_path: None,
+            para_path: None,
             threads: 4,
+            beam: 4,
+            hotwords: vec!["Jarvis".into()],
         }
     }
 }
@@ -256,15 +266,31 @@ impl AppConfig {
             .unwrap_or_else(|| self.storage.data_dir.join("models"))
     }
 
-    pub fn whisper_model_path(&self) -> PathBuf {
+    pub fn tinyasr_dir(&self) -> PathBuf {
+        self.models_dir().join("tinyasr")
+    }
+
+    pub fn tinyasr_model_path(&self) -> PathBuf {
+        self.stt.tinyasr.model_path.clone().unwrap_or_else(|| {
+            let canonical = crate::stt::tinyasr::resolve_pack_alias(&self.stt.tinyasr.model_pack);
+            self.tinyasr_dir().join(format!("{canonical}.tzf"))
+        })
+    }
+
+    pub fn tinyasr_vad_path(&self) -> PathBuf {
         self.stt
-            .local_whisper
-            .model_path
+            .tinyasr
+            .vad_path
             .clone()
-            .unwrap_or_else(|| {
-                self.models_dir()
-                    .join(format!("ggml-{}.bin", self.stt.local_whisper.model_name))
-            })
+            .unwrap_or_else(|| self.tinyasr_dir().join("silero_vad.onnx"))
+    }
+
+    pub fn tinyasr_para_path(&self) -> PathBuf {
+        self.stt
+            .tinyasr
+            .para_path
+            .clone()
+            .unwrap_or_else(|| self.tinyasr_dir().join("tinypar.tpar"))
     }
 
     /// Load configuration from TOML file (if present) and overlay environment variables.
@@ -322,14 +348,24 @@ impl AppConfig {
                 self.stt.provider = v;
             }
         }
-        if let Ok(v) = std::env::var("VOXTRAY_WHISPER_MODEL") {
+        if let Ok(v) = std::env::var("VOXTRAY_LANGUAGE") {
             if !v.is_empty() {
-                self.stt.local_whisper.model_name = v;
+                self.stt.language = Some(v);
             }
         }
-        if let Ok(v) = std::env::var("VOXTRAY_WHISPER_SERVER_URL") {
+        if let Ok(v) = std::env::var("VOXTRAY_TINYASR_PACK") {
             if !v.is_empty() {
-                self.stt.local_whisper.server_url = Some(v);
+                self.stt.tinyasr.model_pack = v;
+            }
+        }
+        if let Ok(v) = std::env::var("VOXTRAY_TINYASR_HOTWORDS") {
+            let list: Vec<String> = v
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !list.is_empty() {
+                self.stt.tinyasr.hotwords = list;
             }
         }
         if let Ok(v) = std::env::var("OPENAI_API_KEY") {
@@ -369,12 +405,15 @@ impl AppConfig {
             "stt": {
                 "provider": self.stt.provider,
                 "language": self.stt.language,
-                "local_whisper": {
-                    "model_name": self.stt.local_whisper.model_name,
-                    "model_path": self.whisper_model_path(),
-                    "model_installed": self.whisper_model_path().exists(),
-                    "server_url": self.stt.local_whisper.server_url,
-                    "threads": self.stt.local_whisper.threads,
+                "tinyasr": {
+                    "model_pack": self.stt.tinyasr.model_pack,
+                    "model_path": self.tinyasr_model_path(),
+                    "model_installed": self.tinyasr_model_path().exists(),
+                    "vad_path": self.tinyasr_vad_path(),
+                    "vad_installed": self.tinyasr_vad_path().exists(),
+                    "threads": self.stt.tinyasr.threads,
+                    "beam": self.stt.tinyasr.beam,
+                    "hotwords": self.stt.tinyasr.hotwords,
                 },
                 "openai": {
                     "configured": self.stt.openai.api_key.is_some(),

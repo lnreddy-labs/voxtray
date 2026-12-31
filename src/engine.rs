@@ -87,9 +87,9 @@ impl AppEngine {
                 warn!(
                     provider = %config.stt.provider,
                     error = %e,
-                    "configured STT provider unavailable at startup; falling back to local_whisper"
+                    "configured STT provider unavailable at startup; falling back to tinyasr"
                 );
-                build_transcriber("local_whisper", &config)?
+                build_transcriber("tinyasr", &config)?
             }
         };
 

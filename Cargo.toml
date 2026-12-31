@@ -2,13 +2,13 @@
 name = "voxtray"
 version = "0.1.0"
 edition = "2021"
-description = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with REST, WebSocket, SSE, and Webhook APIs for proactive AI assistants."
+description = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with native MCP, REST, WebSocket, SSE, and Webhook APIs."
 license = "MIT"
 
 [features]
-default = ["tray", "local-whisper"]
+default = ["tray", "tinyasr"]
 tray = ["dep:tray-icon", "dep:tao"]
-local-whisper = ["dep:whisper-rs"]
+tinyasr = ["dep:tinyasr"]
 
 [dependencies]
 # Async runtime & web server
@@ -35,8 +35,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "mul
 cpal = "0.15"
 hound = "3.5"
 
-# Local offline Whisper (whisper.cpp bindings, optional feature)
-whisper-rs = { version = "0.13", features = ["whisper-cpp-tracing"], optional = true }
+# Pure-Rust offline ASR engine (Telegram TinyASR, Apache-2.0)
+tinyasr = { git = "https://github.com/dkaraush/tinyasr.git", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84", optional = true }
+flate2 = "1.0"
 
 # Cross-platform system tray (tray-only, no window / no Dock icon)
 tray-icon = { version = "0.19", optional = true }
