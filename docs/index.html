@@ -499,6 +499,14 @@
     .footer-links { display: flex; gap: 20px; }
     .footer-links a:hover { color: var(--text); }
 
+    .companions-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
     @media (max-width: 900px) {
       .preview-grid { grid-template-columns: 1fr; }
       .preview-pane + .preview-pane { border-left: none; border-top: 1px solid var(--border); }
@@ -508,7 +516,7 @@
     }
     @media (max-width: 600px) {
       .nav-links .hide-sm { display: none; }
-      .features, .downloads-grid { grid-template-columns: 1fr; }
+      .features, .downloads-grid, .companions-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -722,15 +730,35 @@
         </div>
       </div>
     </section>
+
+    <section id="companions" style="padding-top: 24px;">
+      <div class="container">
+        <div class="section-head" style="margin-bottom: 28px;">
+          <h2>Companion Local Tray Daemons</h2>
+          <p>Lightweight, 100% local pure-Rust tools that run side-by-side on loopback.</p>
+        </div>
+        <div class="companions-grid">
+          <a class="card" href="https://lnreddy-labs.github.io/frametray/" target="_blank" rel="noopener">
+            <h3>FrameTray <span style="font-family:var(--mono);font-size:0.78rem;color:var(--accent);font-weight:600;">:4830</span></h3>
+            <p>Screen capture, dual-branch FFmpeg DVR recording, perceptual dHash keyframe deduplication, contact sheets, and live MJPEG/SSE/MCP streams.</p>
+          </a>
+          <a class="card" href="https://lnreddy-labs.github.io/desktray/" target="_blank" rel="noopener">
+            <h3>DeskTray <span style="font-family:var(--mono);font-size:0.78rem;color:var(--accent);font-weight:600;">:4831</span></h3>
+            <p>Windows UI Automation (<code>UIA3</code>) &amp; raw Chrome DevTools Protocol (<code>CDP</code>) desktop actuation with local safety envelopes and native MCP.</p>
+          </a>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer>
     <div class="container footer-inner">
       <div>VoxTray &middot; MIT License &middot; Powered by on-device Telegram TinyASR (Apache-2.0)</div>
       <div class="footer-links">
-        <a href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/lnreddy-labs/voxtray/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/lnreddy-labs/voxtray/blob/main/README.md" target="_blank" rel="noopener">Documentation</a>
+        <a href="https://lnreddy-labs.github.io/frametray/" target="_blank" rel="noopener">FrameTray</a>
+        <a href="https://lnreddy-labs.github.io/desktray/" target="_blank" rel="noopener">DeskTray</a>
       </div>
     </div>
   </footer>

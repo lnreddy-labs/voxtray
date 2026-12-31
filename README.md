@@ -209,6 +209,18 @@ Environment variable overrides: `VOXTRAY_HOST`, `VOXTRAY_PORT`, `VOXTRAY_API_KEY
 
 ---
 
+## Companion Tools
+
+VoxTray is part of a family of 100% local, pure-Rust tray-only daemons that run side-by-side on loopback:
+
+| Daemon | Default Address | Capability |
+|---|---|---|
+| **VoxTray** | `http://127.0.0.1:4829` | Dual-channel audio capture (`Me` + `Remote`) & offline TinyASR transcription |
+| **[FrameTray](https://lnreddy-labs.github.io/frametray/)** ([repo](https://github.com/lnreddy-labs/frametray)) | `http://127.0.0.1:4830` | Screen capture, FFmpeg recording/DVR, keyframe deduplication, contact sheets & MJPEG streaming |
+| **[DeskTray](https://lnreddy-labs.github.io/desktray/)** ([repo](https://github.com/lnreddy-labs/desktray)) | `http://127.0.0.1:4831` | Windows UI Automation (`UIA3`) & raw Chrome DevTools Protocol (`CDP`) desktop actuation |
+
+---
+
 ## Privacy & Credits
 
 - **License**: Released under the [MIT License](LICENSE).
