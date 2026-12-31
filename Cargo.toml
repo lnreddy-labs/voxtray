@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2021"
 description = "100% local, cross-platform tray-only dual-channel meeting & voice transcription daemon powered by Telegram TinyASR with native MCP, REST, WebSocket, SSE, and Webhook APIs."
 license = "MIT"
+repository = "https://github.com/lnreddy-labs/voxtray"
+homepage = "https://lnreddy-labs.github.io/voxtray/"
+keywords = ["speech-to-text", "asr", "mcp", "system-tray", "offline"]
+categories = ["multimedia::audio", "command-line-utilities"]
 
 [features]
 default = ["tray", "tinyasr"]

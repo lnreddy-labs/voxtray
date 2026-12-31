@@ -147,8 +147,9 @@ fn start_linux_parec_monitor(
                     }
                     let sample_count = n / 4;
                     let mut samples = Vec::with_capacity(sample_count);
-                    for chunk in buf[..sample_count * 4].chunks_exact(4) {
-                        samples.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+                    let (chunks, _) = buf[..sample_count * 4].as_chunks::<4>();
+                    for &chunk in chunks {
+                        samples.push(f32::from_le_bytes(chunk));
                     }
                     if tx.send(samples).is_err() {
                         break;

@@ -28,7 +28,7 @@ pub fn build_transcriber(provider_name: &str, cfg: &AppConfig) -> Result<Arc<dyn
         "tinyasr" | "local" | "offline" | "" => {
             Ok(Arc::new(tinyasr::TinyAsrTranscriber::new(cfg)))
         }
-        "mock" => Ok(Arc::new(mock::MockTranscriber::default())),
+        "mock" => Ok(Arc::new(mock::MockTranscriber)),
         other => Err(anyhow!(
             "unsupported STT backend '{other}'. VoxTray runs 100% locally using `tinyasr` (or `mock` for tests)."
         )),

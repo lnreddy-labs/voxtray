@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VoxTray — 100% Local Tray-Only Dual-Channel Transcription &amp; Native MCP</title>
+  <meta name="description" content="100% local, pure-Rust tray-only dual-channel meeting & voice transcription daemon powered by Telegram TinyASR with a native MCP server for proactive AI assistants." />
+  <meta property="og:title" content="VoxTray — 100% Local. Nothing Leaves Your Device." />
+  <meta property="og:description" content="Tray-only dual-channel meeting transcription (Me + Remote) in pure Rust with native MCP, SQLite FTS5 search, WebSocket/SSE, and HMAC webhooks." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://lnreddy-labs.github.io/voxtray/" />
+  <style>
+    :root {
+      --bg: #080a0f;
+      --bg-elev: #10141f;
+      --bg-card: rgba(20, 25, 38, 0.72);
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --subtle: #64748b;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --green: #34d399;
+      --red: #f87171;
+      --amber: #fbbf24;
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--sans);
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56, 189, 248, 0.16), transparent 65%),
+        radial-gradient(ellipse 60% 40% at 85% 15%, rgba(129, 140, 248, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(8, 10, 15, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ef4444, #dc2626);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
+    }
+    .brand-icon::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #fff;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-gh {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 500;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .nav-gh:hover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 76px 0 56px;
+      text-align: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      background: rgba(16, 185, 129, 0.09);
+      color: #6ee7b7;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      margin-bottom: 24px;
+    }
+    .pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    h1 {
+      font-size: clamp(2.3rem, 5.2vw, 3.85rem);
+      font-weight: 800;
+      line-height: 1.08;
+      letter-spacing: -0.035em;
+      max-width: 860px;
+      margin: 0 auto 20px;
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #38bdf8 0%, #818cf8 55%, #34d399 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .subtitle {
+      font-size: clamp(1.02rem, 1.8vw, 1.2rem);
+      color: var(--muted);
+      max-width: 700px;
+      margin: 0 auto 34px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.14s, box-shadow 0.14s, border-color 0.14s, background 0.14s;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      box-shadow: 0 10px 30px rgba(14, 165, 233, 0.28);
+    }
+    .btn-primary:hover { box-shadow: 0 14px 36px rgba(99, 102, 241, 0.36); }
+    .btn-secondary {
+      background: var(--bg-card);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    .release-meta {
+      font-size: 0.85rem;
+      color: var(--subtle);
+      margin-bottom: 44px;
+    }
+    .release-meta strong { color: var(--muted); font-weight: 600; }
+
+    /* Live Preview Card */
+    .preview-shell {
+      max-width: 920px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      overflow: hidden;
+      text-align: left;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    }
+    .preview-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      background: rgba(15, 23, 42, 0.85);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .preview-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: #fca5a5;
+    }
+    .rec-pulse {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #ef4444;
+      animation: pulse 1.6s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+      50% { opacity: 0.65; box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+    }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+    }
+    .preview-pane {
+      padding: 20px 22px;
+    }
+    .preview-pane + .preview-pane {
+      border-left: 1px solid var(--border);
+      background: rgba(8, 10, 15, 0.5);
+    }
+    .pane-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--subtle);
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .utt {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+    }
+    .tag {
+      flex: 0 0 auto;
+      font-family: var(--mono);
+      font-size: 0.73rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      height: fit-content;
+      margin-top: 2px;
+    }
+    .tag-me { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+    .tag-remote { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; }
+    .mcp-snippet {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+    .tok-k { color: #7dd3fc; }
+    .tok-s { color: #6ee7b7; }
+    .tok-c { color: #64748b; }
+
+    /* Sections */
+    section { padding: 72px 0; }
+    .section-head {
+      text-align: center;
+      max-width: 680px;
+      margin: 0 auto 44px;
+    }
+    .section-head h2 {
+      font-size: clamp(1.65rem, 3vw, 2.3rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      margin-bottom: 10px;
+    }
+    .section-head p { color: var(--muted); font-size: 1rem; }
+
+    /* Stat strip */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin: 16px 0 12px;
+    }
+    .stat {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      text-align: center;
+    }
+    .stat-num {
+      font-size: 1.7rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .stat-lbl {
+      font-size: 0.83rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Feature cards */
+    .features {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      transition: border-color 0.16s, transform 0.16s;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+    .card-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      display: grid;
+      place-items: center;
+      margin-bottom: 14px;
+      color: var(--accent);
+      font-size: 1.1rem;
+    }
+    .card h3 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+      letter-spacing: -0.015em;
+    }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+
+    /* Downloads */
+    .downloads-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    .dl-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      position: relative;
+    }
+    .dl-card.recommended {
+      border-color: rgba(56, 189, 248, 0.55);
+      box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2), 0 16px 40px rgba(14, 165, 233, 0.12);
+    }
+    .dl-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+    }
+    .dl-card h3 { font-size: 1.05rem; font-weight: 700; }
+    .dl-arch { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
+    .dl-note { font-size: 0.8rem; color: var(--subtle); }
+    .dl-btn {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .dl-card.recommended .dl-btn {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      border-color: transparent;
+    }
+    .dl-btn:hover { background: rgba(56, 189, 248, 0.18); border-color: var(--accent); }
+    .dl-card.recommended .dl-btn:hover { opacity: 0.94; }
+
+    /* Code Tabs */
+    .tabs-shell {
+      max-width: 860px;
+      margin: 0 auto;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .tabs-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.7);
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .tab-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: var(--text);
+    }
+    .copy-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+    .code-body {
+      padding: 20px 22px;
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      color: #e2e8f0;
+      overflow-x: auto;
+      line-height: 1.6;
+      white-space: pre;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 48px;
+      color: var(--subtle);
+      font-size: 0.88rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .footer-links { display: flex; gap: 20px; }
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 900px) {
+      .preview-grid { grid-template-columns: 1fr; }
+      .preview-pane + .preview-pane { border-left: none; border-top: 1px solid var(--border); }
+      .features { grid-template-columns: repeat(2, 1fr); }
+      .downloads-grid { grid-template-columns: repeat(2, 1fr); }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .nav-links .hide-sm { display: none; }
+      .features, .downloads-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <span class="brand-icon" aria-hidden="true"></span>
+        <span>VoxTray</span>
+      </a>
+      <nav class="nav-links">
+        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#downloads">Downloads</a>
+        <a class="hide-sm" href="#mcp">MCP &amp; Quick Start</a>
+        <a class="nav-gh" href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.03 11.03 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.42.36.79 1.06.79 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="pill"><span class="pill-dot"></span> 100% Local &middot; Nothing Leaves Your Device</div>
+        <h1>Dual-Channel Meeting Memory for <span class="gradient-text">Proactive AI Assistants</span></h1>
+        <p class="subtitle">
+          A pure-Rust, tray-only daemon that listens to both sides of your meetings (<strong>Me</strong> + <strong>Remote</strong>), transcribes 100% offline with Telegram's 34 MB TinyASR, and exposes a native <strong>MCP server</strong> + local APIs for Jarvis.
+        </p>
+
+        <div class="cta-row">
+          <a id="primary-dl-btn" class="btn btn-primary" href="#downloads">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span id="primary-dl-label">Download Latest Release</span>
+          </a>
+          <a class="btn btn-secondary" href="#mcp">Connect via MCP</a>
+          <a class="btn btn-secondary" href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">View Source</a>
+        </div>
+
+        <p class="release-meta" id="release-meta">
+          Checking latest release from <strong>lnreddy-labs/voxtray</strong>&hellip;
+        </p>
+
+        <div class="preview-shell">
+          <div class="preview-bar">
+            <span class="preview-status"><span class="rec-pulse"></span> Recording &middot; 100% Local TinyASR (en)</span>
+            <span>MCP: <code>127.0.0.1:4829/mcp</code> &middot; SQLite FTS5</span>
+          </div>
+          <div class="preview-grid">
+            <div class="preview-pane">
+              <div class="pane-label">Live Dual-Channel Transcript</div>
+              <div class="utt">
+                <span class="tag tag-me">ME</span>
+                <span>Let's lock the architecture spec and ship the beta build by Friday morning.</span>
+              </div>
+              <div class="utt">
+                <span class="tag tag-remote">REMOTE</span>
+                <span>Sounds great — make sure all speech stays on-device with zero cloud API calls.</span>
+              </div>
+              <div class="utt">
+                <span class="tag tag-me">ME</span>
+                <span>Already done. Jarvis can pull the last 15 minutes straight over MCP.</span>
+              </div>
+            </div>
+            <div class="preview-pane">
+              <div class="pane-label">Native MCP Tool Call (Jarvis)</div>
+              <div class="mcp-snippet"><span class="tok-c">// stdio (`voxtray mcp`) or HTTP `POST /mcp`</span>
+{
+  <span class="tok-k">"method"</span>: <span class="tok-s">"tools/call"</span>,
+  <span class="tok-k">"params"</span>: {
+    <span class="tok-k">"name"</span>: <span class="tok-s">"voxtray_get_recent_context"</span>,
+    <span class="tok-k">"arguments"</span>: { <span class="tok-k">"minutes"</span>: 15 }
+  }
+}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+      <div class="stats">
+        <div class="stat">
+          <div class="stat-num">~34 MB</div>
+          <div class="stat-lbl">Offline TinyASR pack (75 languages)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-num">0 Cloud</div>
+          <div class="stat-lbl">Zero audio leaves your machine</div>
+        </div>
+        <div class="stat">
+          <div class="stat-num">14 Tools</div>
+          <div class="stat-lbl">Native Rust MCP (stdio &amp; HTTP)</div>
+        </div>
+        <div class="stat">
+          <div class="stat-num">3 OSes</div>
+          <div class="stat-lbl">Windows, macOS &amp; Linux tray binary</div>
+        </div>
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built for Always-On Privacy &amp; Proactive AI</h2>
+          <p>Everything runs locally inside one fast Rust binary — no Electron, no Python runtime, no cloud transcription bills.</p>
+        </div>
+
+        <div class="features">
+          <div class="card">
+            <div class="card-icon">&#127897;</div>
+            <h3>Dual-Channel Speaker Separation</h3>
+            <p>Captures your local microphone (<code>Me</code>) and system loopback audio (<code>Remote</code>) independently via WASAPI on Windows, Pulse/PipeWire monitor on Linux, and BlackHole on macOS.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#9889;</div>
+            <h3>Pure-Rust Telegram TinyASR</h3>
+            <p>Apache-2.0 on-device INT4 speech engine with CPU SIMD (AVX2/AVX-512/NEON), built-in Silero VAD, punctuation, hotword context biasing, and 75 languages including English, Hindi, Telugu, and Tamil.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#129302;</div>
+            <h3>Native MCP Server Built-In</h3>
+            <p>Connect Jarvis, Claude Desktop, or Cursor via <code>voxtray mcp</code> (stdio) or <code>POST /mcp</code> (Streamable HTTP) with 14 tools, 5 live resources, and 2 meeting prompts.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#128269;</div>
+            <h3>SQLite FTS5 + Recent Context</h3>
+            <p>Instant BM25 full-text search across every past meeting, speaker filtering, Markdown/SRT/JSON exports, and <code>/api/v1/context/recent</code> for live LLM prompt awareness.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#128225;</div>
+            <h3>WebSocket, SSE &amp; HMAC Webhooks</h3>
+            <p>Stream utterances in real time over WebSocket or Server-Sent Events, or push HMAC-SHA256 signed webhooks to Jarvis on every utterance or meeting end.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#128274;</div>
+            <h3>Tray-Only &amp; Air-Gap Ready</h3>
+            <p>Zero app windows, zero macOS Dock icon, quick tray language switcher, optional Bearer token auth, and 100% offline operation after your one-time pack download.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <h2>Download VoxTray</h2>
+          <p>Prebuilt native binaries automatically published from GitHub Releases, plus SHA-256 checksums.</p>
+        </div>
+
+        <div class="downloads-grid">
+          <div class="dl-card" data-platform="windows">
+            <div>
+              <h3>Windows</h3>
+              <div class="dl-arch">x86_64 (.zip)</div>
+              <p class="dl-note" style="margin-top:10px;">Native WASAPI loopback works out of the box with zero virtual audio drivers.</p>
+            </div>
+            <a class="dl-btn" data-dl="windows" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Windows</a>
+          </div>
+
+          <div class="dl-card" data-platform="macos-arm">
+            <div>
+              <h3>macOS Apple Silicon</h3>
+              <div class="dl-arch">aarch64 / M1–M5 (.tar.gz)</div>
+              <p class="dl-note" style="margin-top:10px;">Tray-only menu bar app (no Dock icon). Pair with BlackHole 2ch for system loopback.</p>
+            </div>
+            <a class="dl-btn" data-dl="macos-arm" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Apple Silicon</a>
+          </div>
+
+          <div class="dl-card" data-platform="macos-x64">
+            <div>
+              <h3>macOS Intel</h3>
+              <div class="dl-arch">x86_64 (.tar.gz)</div>
+              <p class="dl-note" style="margin-top:10px;">Menu bar native binary for Intel Macs with CoreAudio &amp; BlackHole support.</p>
+            </div>
+            <a class="dl-btn" data-dl="macos-x64" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Intel Mac</a>
+          </div>
+
+          <div class="dl-card" data-platform="linux">
+            <div>
+              <h3>Linux</h3>
+              <div class="dl-arch">x86_64 (.tar.gz)</div>
+              <p class="dl-note" style="margin-top:10px;">Automatic PipeWire / PulseAudio <code>@DEFAULT_MONITOR@</code> loopback + Ayatana tray.</p>
+            </div>
+            <a class="dl-btn" data-dl="linux" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Linux</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="mcp">
+      <div class="container">
+        <div class="section-head">
+          <h2>Up &amp; Running in 30 Seconds</h2>
+          <p>Download one ~34 MB language pack, launch the tray icon, and plug VoxTray straight into Jarvis over MCP.</p>
+        </div>
+
+        <div class="tabs-shell">
+          <div class="tabs-header">
+            <div class="tab-btns">
+              <button class="tab-btn active" data-tab="quickstart">1. Quick Start</button>
+              <button class="tab-btn" data-tab="mcp-stdio">2. MCP (Stdio)</button>
+              <button class="tab-btn" data-tab="mcp-http">3. MCP (HTTP)</button>
+              <button class="tab-btn" data-tab="rest">4. REST &amp; SSE</button>
+            </div>
+            <button class="copy-btn" id="copy-code-btn">Copy</button>
+          </div>
+          <pre class="code-body" id="code-display"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>VoxTray &middot; MIT License &middot; Powered by on-device Telegram TinyASR (Apache-2.0)</div>
+      <div class="footer-links">
+        <a href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">GitHub Repo</a>
+        <a href="https://github.com/lnreddy-labs/voxtray/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/lnreddy-labs/voxtray/blob/main/README.md" target="_blank" rel="noopener">Documentation</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const REPO = "lnreddy-labs/voxtray";
+    const SNIPPETS = {
+      quickstart: `# 1. Download a ~34 MB offline TinyASR pack once (en, hi, te, ta, fr, de, ...)
+voxtray model download en
+
+# 2. Launch the tray-only daemon (starts local API & MCP on 127.0.0.1:4829)
+voxtray
+
+# Optional: auto-record on launch or run headless without a GUI
+voxtray run --auto-record --language en
+voxtray run --headless`,
+      "mcp-stdio": `{
+  "mcpServers": {
+    "voxtray": {
+      "command": "/path/to/voxtray",
+      "args": ["mcp"]
+    }
+  }
+}`,
+      "mcp-http": `{
+  "mcpServers": {
+    "voxtray": {
+      "url": "http://127.0.0.1:4829/mcp"
+    }
+  }
+}`,
+      rest: `# Start dual-channel recording (Me + Remote)
+curl -X POST http://127.0.0.1:4829/api/v1/recording/start \\
+  -H "Content-Type: application/json" \\
+  -d '{"title": "Weekly Sync"}'
+
+# Stream live utterances via SSE
+curl -N http://127.0.0.1:4829/api/v1/stream/sse
+
+# Pull the last 15 minutes of spoken context for Jarvis
+curl "http://127.0.0.1:4829/api/v1/context/recent?minutes=15&format=text"`
+    };
+
+    const codeDisplay = document.getElementById("code-display");
+    const tabBtns = document.querySelectorAll(".tab-btn");
+    const copyBtn = document.getElementById("copy-code-btn");
+    let currentTab = "quickstart";
+
+    function renderTab(key) {
+      currentTab = key;
+      codeDisplay.textContent = SNIPPETS[key];
+      tabBtns.forEach(b => b.classList.toggle("active", b.dataset.tab === key));
+    }
+    tabBtns.forEach(btn => btn.addEventListener("click", () => renderTab(btn.dataset.tab)));
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(SNIPPETS[currentTab]);
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+      } catch (_) {}
+    });
+    renderTab("quickstart");
+
+    // Detect visitor OS to highlight recommended download card
+    function detectPlatform() {
+      const ua = navigator.userAgent.toLowerCase();
+      if (ua.includes("win")) return "windows";
+      if (ua.includes("mac")) return "macos-arm";
+      if (ua.includes("linux")) return "linux";
+      return "windows";
+    }
+    const detected = detectPlatform();
+    const recCard = document.querySelector(`.dl-card[data-platform="${detected}"]`);
+    if (recCard) {
+      recCard.classList.add("recommended");
+      const badge = document.createElement("span");
+      badge.className = "dl-badge";
+      badge.textContent = "Your OS";
+      recCard.appendChild(badge);
+    }
+
+    function formatSize(bytes) {
+      if (!bytes) return "";
+      const mb = (bytes / (1024 * 1024)).toFixed(1);
+      return ` (${mb} MB)`;
+    }
+
+    async function hydrateLatestRelease() {
+      const metaEl = document.getElementById("release-meta");
+      const primaryBtn = document.getElementById("primary-dl-btn");
+      const primaryLbl = document.getElementById("primary-dl-label");
+
+      try {
+        const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+          headers: { Accept: "application/vnd.github+json" }
+        });
+        if (!res.ok) throw new Error("No published release yet");
+        const rel = await res.json();
+        const tag = rel.tag_name || "latest";
+        const assets = rel.assets || [];
+
+        const matchers = {
+          windows: a => /windows|win64|pc-windows/i.test(a.name) && a.name.endsWith(".zip"),
+          "macos-arm": a => /(macos-arm64|aarch64-apple-darwin)/i.test(a.name),
+          "macos-x64": a => /(macos-x64|x86_64-apple-darwin)/i.test(a.name),
+          linux: a => /(linux-x64|x86_64-unknown-linux)/i.test(a.name)
+        };
+
+        const labels = {
+          windows: "Windows (x64)",
+          "macos-arm": "macOS (Apple Silicon)",
+          "macos-x64": "macOS (Intel)",
+          linux: "Linux (x64)"
+        };
+
+        for (const [key, fn] of Object.entries(matchers)) {
+          const asset = assets.find(fn);
+          const link = document.querySelector(`[data-dl="${key}"]`);
+          if (asset && link) {
+            link.href = asset.browser_download_url;
+            link.textContent = `Download ${tag}${formatSize(asset.size)}`;
+          }
+          if (key === detected && asset) {
+            primaryBtn.href = asset.browser_download_url;
+            primaryLbl.textContent = `Download ${tag} for ${labels[key]}`;
+          }
+        }
+
+        const published = rel.published_at ? new Date(rel.published_at).toLocaleDateString() : "";
+        metaEl.innerHTML = `Latest release: <strong>${tag}</strong>${published ? ` &middot; Released ${published}` : ""} &middot; <a href="${rel.html_url}" target="_blank" rel="noopener" style="color:#38bdf8">Release notes</a>`;
+      } catch (_) {
+        metaEl.innerHTML = `Latest release builds automatically via GitHub Actions &middot; <a href="https://github.com/${REPO}/releases" target="_blank" rel="noopener" style="color:#38bdf8">View Releases</a>`;
+      }
+    }
+    hydrateLatestRelease();
+  </script>
+</body>
+</html>

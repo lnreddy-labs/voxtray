@@ -120,27 +120,6 @@ impl AppEngine {
             .to_string()
     }
 
-    /// Hot-swap the local STT backend (`tinyasr` or `mock`).
-    pub fn set_provider(&self, provider_name: &str) -> Result<String> {
-        let cfg = self.config_snapshot();
-        let next = build_transcriber(provider_name, &cfg)?;
-        let resolved_name = next.name().to_string();
-        {
-            let mut guard = self.transcriber.write().expect("transcriber lock poisoned");
-            *guard = next;
-        }
-        {
-            let mut cfg_guard = self.config.write().expect("config lock poisoned");
-            cfg_guard.stt.provider = resolved_name.clone();
-        }
-        self.events.publish(StreamEvent::ProviderChanged {
-            provider: resolved_name.clone(),
-            timestamp: Utc::now(),
-        });
-        info!(provider = %resolved_name, "Updated local STT backend");
-        Ok(resolved_name)
-    }
-
     /// Hot-update local TinyASR language, language pack, beam width, and context-biasing hotwords
     /// without restarting the tray daemon.
     pub fn configure_stt(

@@ -153,7 +153,7 @@ pub fn run_tray_loop(
 
     let toggle_id = toggle_rec_item.id().clone();
     let pause_id = pause_item.id().clone();
-    let lang_map = vec![
+    let lang_map = [
         (lang_en.id().clone(), "en"),
         (lang_hi.id().clone(), "hi"),
         (lang_te.id().clone(), "te"),
@@ -309,7 +309,7 @@ fn build_status_icon(state: IconState) -> Result<tray_icon::Icon> {
                         let capsule = dx.abs() <= 3.0 && (-7.0..=1.5).contains(&dy);
                         let stand = dx.abs() <= 1.2 && (2.5..=7.5).contains(&dy);
                         let base = dx.abs() <= 4.5 && (6.5..=8.0).contains(&dy);
-                        let arc = (dist - 5.5).abs() <= 1.2 && dy >= 0.0 && dy <= 4.5;
+                        let arc = (dist - 5.5).abs() <= 1.2 && (0.0..=4.5).contains(&dy);
                         capsule || stand || base || arc
                     }
                 };

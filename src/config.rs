@@ -3,7 +3,7 @@ use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub server: ServerConfig,
@@ -98,18 +98,6 @@ fn default_webhook_events() -> Vec<String> {
         "segment.created".into(),
         "session.ended".into(),
     ]
-}
-
-impl Default for AppConfig {
-    fn default() -> Self {
-        Self {
-            server: ServerConfig::default(),
-            storage: StorageConfig::default(),
-            audio: AudioConfig::default(),
-            stt: SttConfig::default(),
-            webhooks: Vec::new(),
-        }
-    }
 }
 
 impl Default for ServerConfig {

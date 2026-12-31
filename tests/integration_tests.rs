@@ -291,7 +291,8 @@ async fn bearer_auth_protects_api_routes() {
 
 #[tokio::test]
 async fn webhook_push_delivers_hmac_signed_events_to_jarvis() {
-    let received: Arc<Mutex<Vec<(String, String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    type CapturedHooks = Arc<Mutex<Vec<(String, String, Vec<u8>)>>>;
+    let received: CapturedHooks = Arc::new(Mutex::new(Vec::new()));
     let recv_clone = received.clone();
 
     let hook_app = Router::new().route(
