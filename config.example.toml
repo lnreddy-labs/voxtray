@@ -1,4 +1,4 @@
-# VoxTray Configuration Example
+# VoxTray Configuration — 100% Local. Nothing Leaves Your Device.
 # Copy to:
 #   Linux:   ~/.config/voxtray/config.toml
 #   macOS:   ~/Library/Application Support/ai.jarvis.voxtray/config.toml
@@ -7,7 +7,7 @@
 [server]
 host = "127.0.0.1"
 port = 4829
-# Optional Bearer token for securing API & MCP calls (or set VOXTRAY_API_KEY env var)
+# Optional Bearer token for securing local API & MCP calls (or set VOXTRAY_API_KEY env var)
 # auth_token = "jarvis-secret-token"
 allow_cors_origins = ["*"]
 
@@ -29,38 +29,20 @@ vad_max_chunk_ms = 25000
 vad_pre_roll_ms = 300
 
 [stt]
-# Active provider: "tinyasr" (pure-Rust offline default) | "openai" | "deepgram" | "gemini"
+# 100% on-device Telegram TinyASR (Apache 2.0) — zero cloud STT, zero audio leaves your machine.
 provider = "tinyasr"
-# Target language code inside the loaded TinyASR pack (e.g. "en", "hi", "te", "ta", "es")
+# Target language code inside the loaded TinyASR pack (e.g. "en", "hi", "te", "ta", "kn", "es")
 language = "en"
 
 [stt.tinyasr]
-# Download via: voxtray model download en (or hi, te, ta, fr-de, etc.)
+# One-time offline pack download via: voxtray model download en (or hi, te, ta, fr, de, etc.)
 model_pack = "en-es-it-pt"
 threads = 4
 beam = 4
-# Context biasing hotwords to boost names/acronyms during decoding:
+# Context biasing hotwords to boost custom names/acronyms during decoding:
 hotwords = ["Jarvis", "VoxTray"]
 
-[stt.openai]
-# Or set OPENAI_API_KEY env var (also supports any OpenAI-compatible STT server via base_url)
-# api_key = "sk-..."
-base_url = "https://api.openai.com/v1"
-model = "whisper-1"
-
-[stt.deepgram]
-# Or set DEEPGRAM_API_KEY env var
-# api_key = "..."
-base_url = "https://api.deepgram.com/v1"
-model = "nova-2"
-
-[stt.gemini]
-# Or set GEMINI_API_KEY env var
-# api_key = "..."
-base_url = "https://generativelanguage.googleapis.com/v1beta"
-model = "gemini-2.5-flash"
-
-# Optional proactive webhooks pushed to your Jarvis AI assistant:
+# Optional local proactive webhooks pushed to your Jarvis AI assistant:
 # [[webhooks]]
 # url = "http://127.0.0.1:9000/jarvis/voxtray-hook"
 # secret = "my-hmac-signing-secret"

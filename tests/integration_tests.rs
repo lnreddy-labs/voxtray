@@ -489,16 +489,20 @@ async fn live_websocket_and_sse_streams_receive_realtime_segments() {
         "SSE stream did not receive live segment: {sse_buf}"
     );
 
-    // Verify runtime provider switching via PATCH /api/v1/config/provider
+    // Verify runtime local TinyASR config update via PATCH /api/v1/config/stt
     let resp = reqwest::Client::new()
-        .patch(format!("http://{addr}/api/v1/config/provider"))
-        .json(&serde_json::json!({ "provider": "tinyasr" }))
+        .patch(format!("http://{addr}/api/v1/config/stt"))
+        .json(&serde_json::json!({
+            "language": "hi",
+            "hotwords": ["Jarvis", "VoxTray"]
+        }))
         .send()
         .await
         .unwrap();
     assert_eq!(resp.status(), reqwest::StatusCode::OK);
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert_eq!(body["provider"], "tinyasr");
+    assert_eq!(body["stt"]["language"], "hi");
+    assert_eq!(body["stt"]["tinyasr"]["model_pack"], "hi-mr-ur");
 
     engine.stop_recording().await.unwrap();
     server.abort();

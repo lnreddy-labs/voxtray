@@ -204,7 +204,7 @@ impl Transcriber for TinyAsrTranscriber {
         {
             if !self.model_path.exists() || !self.vad_path.exists() {
                 return Err(anyhow!(
-                    "TinyASR pack '{}' (or silero_vad.onnx) not found at {}. Run `voxtray model download {}` or POST /api/v1/models/download first, or switch provider to openai/deepgram/gemini.",
+                    "TinyASR pack '{}' (or silero_vad.onnx) not found at {}. Run `voxtray model download {}` or POST /api/v1/models/download to download the offline pack once.",
                     self.model_pack,
                     self.model_path.display(),
                     self.model_pack
@@ -308,7 +308,7 @@ impl Transcriber for TinyAsrTranscriber {
         #[cfg(not(feature = "tinyasr"))]
         {
             Err(anyhow!(
-                "built without embedded `tinyasr` feature (pack '{}'). Rebuild with default features (`--features tinyasr`) or switch provider to openai/deepgram/gemini.",
+                "built without embedded `tinyasr` feature (pack '{}'). Rebuild with default features (`cargo build --release`).",
                 self.model_pack
             ))
         }

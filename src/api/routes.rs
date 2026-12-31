@@ -25,7 +25,8 @@ pub async fn api_index() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "name": "VoxTray",
         "version": env!("CARGO_PKG_VERSION"),
-        "description": "Tray-only dual-channel audio transcription daemon with APIs for proactive AI assistants (Jarvis)",
+        "mode": "100% local (on-device TinyASR — nothing leaves your device)",
+        "description": "100% local tray-only dual-channel audio transcription daemon with native MCP & APIs for proactive AI assistants (Jarvis)",
         "endpoints": {
             "health": "GET /api/v1/health",
             "status": "GET /api/v1/status",
@@ -65,7 +66,7 @@ pub async fn api_index() -> Json<serde_json::Value> {
             ],
             "config_and_models": [
                 "GET /api/v1/config",
-                "PATCH /api/v1/config/provider",
+                "PATCH /api/v1/config/stt",
                 "GET /api/v1/models",
                 "POST /api/v1/models/download"
             ],
@@ -657,18 +658,21 @@ pub async fn get_config(State(engine): State<SharedEngine>) -> Json<serde_json::
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SetProviderRequest {
-    pub provider: String,
+pub struct ConfigureSttRequest {
+    pub language: Option<String>,
+    pub model_pack: Option<String>,
+    pub hotwords: Option<Vec<String>>,
+    pub beam: Option<usize>,
 }
 
-pub async fn set_provider(
+pub async fn configure_stt(
     State(engine): State<SharedEngine>,
-    Json(body): Json<SetProviderRequest>,
+    Json(body): Json<ConfigureSttRequest>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let active = engine
-        .set_provider(&body.provider)
+    let stt = engine
+        .configure_stt(body.language, body.model_pack, body.hotwords, body.beam)
         .map_err(|e| err_resp(StatusCode::BAD_REQUEST, e.to_string()))?;
-    Ok(Json(serde_json::json!({ "provider": active })))
+    Ok(Json(serde_json::json!({ "stt": stt })))
 }
 
 pub async fn list_models(State(engine): State<SharedEngine>) -> Json<serde_json::Value> {

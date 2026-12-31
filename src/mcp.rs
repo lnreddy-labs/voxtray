@@ -224,7 +224,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "voxtray_start_recording",
-            "description": "Start a dual-channel recording session capturing both local microphone ('me') and system/meeting loopback audio ('remote').",
+            "description": "Start a 100% local dual-channel recording session capturing both local microphone ('me') and system/meeting loopback audio ('remote').",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -233,8 +233,7 @@ fn tool_definitions() -> Value {
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "capture_mic": { "type": "boolean", "description": "Capture local microphone ('me'). Default true." },
                     "capture_system": { "type": "boolean", "description": "Capture system loopback audio ('remote'). Default true." },
-                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] },
-                    "language": { "type": "string", "description": "Optional ISO-639-1 language hint, e.g. 'en' or 'auto'." },
+                    "language": { "type": "string", "description": "Target language code for TinyASR, e.g. 'en', 'hi', 'te', 'ta', 'es'." },
                     "save_audio": { "type": "boolean", "description": "Also archive 16kHz WAV file on disk." }
                 }
             }
@@ -270,7 +269,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "voxtray_list_sessions",
-            "description": "List recorded meetings and voice sessions stored in VoxTray's SQLite archive.",
+            "description": "List recorded meetings and voice sessions stored in VoxTray's local SQLite archive.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -319,7 +318,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "voxtray_transcribe_wav_file",
-            "description": "Transcribe an existing local WAV file on disk and store the result in VoxTray's searchable SQLite archive.",
+            "description": "Transcribe an existing local WAV file 100% on-device using TinyASR and store the result in VoxTray's searchable SQLite archive.",
             "inputSchema": {
                 "type": "object",
                 "required": ["file_path"],
@@ -328,21 +327,20 @@ fn tool_definitions() -> Value {
                     "session_id": { "type": "string", "description": "Optional existing session UUID to append into." },
                     "title": { "type": "string" },
                     "speaker": { "type": "string", "enum": ["me", "remote", "mixed"], "default": "mixed" },
-                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] },
                     "language": { "type": "string" }
                 }
             }
         },
         {
             "name": "voxtray_manage_webhooks",
-            "description": "List, register, delete, or test proactive HMAC-signed webhooks pushed when utterances arrive or meetings end.",
+            "description": "List, register, delete, or test local proactive HMAC-signed webhooks pushed when utterances arrive or meetings end.",
             "inputSchema": {
                 "type": "object",
                 "required": ["action"],
                 "properties": {
                     "action": { "type": "string", "enum": ["list", "create", "delete", "test"] },
                     "webhook_id": { "type": "string", "description": "Required for 'delete' and 'test'." },
-                    "url": { "type": "string", "description": "Target HTTP(S) URL (required for 'create')." },
+                    "url": { "type": "string", "description": "Target local HTTP URL (required for 'create')." },
                     "secret": { "type": "string", "description": "Optional HMAC-SHA256 signing secret." },
                     "events": {
                         "type": "array",
@@ -353,13 +351,15 @@ fn tool_definitions() -> Value {
             }
         },
         {
-            "name": "voxtray_set_provider",
-            "description": "Hot-swap the active speech-to-text provider at runtime without restarting VoxTray.",
+            "name": "voxtray_configure_stt",
+            "description": "Hot-update on-device TinyASR settings at runtime: active language, language pack, beam width, and context-biasing hotwords.",
             "inputSchema": {
                 "type": "object",
-                "required": ["provider"],
                 "properties": {
-                    "provider": { "type": "string", "enum": ["tinyasr", "openai", "deepgram", "gemini", "mock"] }
+                    "language": { "type": "string", "description": "Target language code, e.g. 'en', 'hi', 'te', 'ta', 'es', 'fr', 'de'." },
+                    "model_pack": { "type": "string", "description": "Optional TinyASR pack name or alias (auto-resolved from language if omitted)." },
+                    "hotwords": { "type": "array", "items": { "type": "string" }, "description": "Custom names/jargon to bias during decoding." },
+                    "beam": { "type": "integer", "minimum": 1, "maximum": 8, "description": "Beam width (default 4; 1 = fastest greedy)." }
                 }
             }
         }
@@ -576,13 +576,26 @@ async fn call_tool(engine: &Arc<AppEngine>, params: &Value) -> Result<Value> {
                 other => return Err(anyhow!("unknown webhook action '{other}'")),
             }
         }
-        "voxtray_set_provider" => {
-            let provider = args
-                .get("provider")
+        "voxtray_configure_stt" => {
+            let language = args
+                .get("language")
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("missing required argument `provider`"))?;
-            let active = engine.set_provider(provider)?;
-            json!({ "provider": active }).to_string()
+                .map(String::from);
+            let model_pack = args
+                .get("model_pack")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let hotwords = args.get("hotwords").and_then(|v| v.as_array()).map(|arr| {
+                arr.iter()
+                    .filter_map(|i| i.as_str().map(String::from))
+                    .collect::<Vec<_>>()
+            });
+            let beam = args
+                .get("beam")
+                .and_then(|v| v.as_u64())
+                .map(|b| b as usize);
+            let stt = engine.configure_stt(language, model_pack, hotwords, beam)?;
+            serde_json::to_string_pretty(&stt)?
         }
         other => return Err(anyhow!("unknown MCP tool '{other}'")),
     };

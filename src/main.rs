@@ -29,7 +29,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Run the VoxTray daemon (system tray + Axum HTTP/WS/SSE/MCP server). This is the default command.
+    /// Run the VoxTray daemon (system tray + local HTTP/WS/SSE/MCP server). This is the default command.
     Run {
         /// Run without a system tray icon (headless daemon / server mode).
         #[arg(long)]
@@ -40,9 +40,12 @@ enum Commands {
         /// Override HTTP bind port (default: 4829).
         #[arg(long)]
         port: Option<u16>,
-        /// Override STT provider (tinyasr, openai, deepgram, gemini, mock).
+        /// Override target language code (e.g. en, hi, te, ta, es, fr, de).
         #[arg(long)]
-        provider: Option<String>,
+        language: Option<String>,
+        /// Override TinyASR model pack (e.g. en-es-it-pt, hi-mr-ur, ta-te-kn-ml).
+        #[arg(long)]
+        pack: Option<String>,
         /// Immediately begin dual-channel recording on startup.
         #[arg(long)]
         auto_record: bool,
@@ -115,7 +118,8 @@ fn main() -> Result<()> {
         headless: false,
         host: None,
         port: None,
-        provider: None,
+        language: None,
+        pack: None,
         auto_record: false,
     }) {
         Commands::Mcp {
@@ -202,7 +206,8 @@ fn main() -> Result<()> {
             headless,
             host,
             port,
-            provider,
+            language,
+            pack,
             auto_record,
         } => {
             if let Some(h) = host {
@@ -211,8 +216,14 @@ fn main() -> Result<()> {
             if let Some(p) = port {
                 cfg.server.port = p;
             }
-            if let Some(prov) = provider {
-                cfg.stt.provider = prov;
+            if let Some(lang) = language {
+                if pack.is_none() {
+                    cfg.stt.tinyasr.model_pack = resolve_pack_alias(&lang);
+                }
+                cfg.stt.language = Some(lang);
+            }
+            if let Some(pk) = pack {
+                cfg.stt.tinyasr.model_pack = resolve_pack_alias(&pk);
             }
             run_daemon(cfg, headless, auto_record)
         }

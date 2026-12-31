@@ -57,14 +57,11 @@ pub struct AudioConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SttConfig {
-    /// Active provider: "tinyasr" (offline default) | "openai" | "deepgram" | "gemini" | "mock"
+    /// Local STT backend: "tinyasr" (100% on-device default) or "mock" (for tests).
     pub provider: String,
-    /// Target language code for TinyASR / cloud hints (e.g. "en", "hi", "te", "ta", "es").
+    /// Target language code inside the loaded TinyASR pack (e.g. "en", "hi", "te", "ta", "es").
     pub language: Option<String>,
     pub tinyasr: TinyAsrConfig,
-    pub openai: OpenAiSttConfig,
-    pub deepgram: DeepgramSttConfig,
-    pub gemini: GeminiSttConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,30 +82,6 @@ pub struct TinyAsrConfig {
     pub beam: usize,
     /// Optional hotword/context biasing phrases (e.g. ["Jarvis", "VoxTray", teammate names]).
     pub hotwords: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct OpenAiSttConfig {
-    pub api_key: Option<String>,
-    pub base_url: String,
-    pub model: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DeepgramSttConfig {
-    pub api_key: Option<String>,
-    pub base_url: String,
-    pub model: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct GeminiSttConfig {
-    pub api_key: Option<String>,
-    pub base_url: String,
-    pub model: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -187,9 +160,6 @@ impl Default for SttConfig {
             provider: "tinyasr".into(),
             language: Some("en".into()),
             tinyasr: TinyAsrConfig::default(),
-            openai: OpenAiSttConfig::default(),
-            deepgram: DeepgramSttConfig::default(),
-            gemini: GeminiSttConfig::default(),
         }
     }
 }
@@ -204,36 +174,6 @@ impl Default for TinyAsrConfig {
             threads: 4,
             beam: 4,
             hotwords: vec!["Jarvis".into()],
-        }
-    }
-}
-
-impl Default for OpenAiSttConfig {
-    fn default() -> Self {
-        Self {
-            api_key: None,
-            base_url: "https://api.openai.com/v1".into(),
-            model: "whisper-1".into(),
-        }
-    }
-}
-
-impl Default for DeepgramSttConfig {
-    fn default() -> Self {
-        Self {
-            api_key: None,
-            base_url: "https://api.deepgram.com/v1".into(),
-            model: "nova-2".into(),
-        }
-    }
-}
-
-impl Default for GeminiSttConfig {
-    fn default() -> Self {
-        Self {
-            api_key: None,
-            base_url: "https://generativelanguage.googleapis.com/v1beta".into(),
-            model: "gemini-2.5-flash".into(),
         }
     }
 }
@@ -368,26 +308,12 @@ impl AppConfig {
                 self.stt.tinyasr.hotwords = list;
             }
         }
-        if let Ok(v) = std::env::var("OPENAI_API_KEY") {
-            if !v.is_empty() && self.stt.openai.api_key.is_none() {
-                self.stt.openai.api_key = Some(v);
-            }
-        }
-        if let Ok(v) = std::env::var("DEEPGRAM_API_KEY") {
-            if !v.is_empty() && self.stt.deepgram.api_key.is_none() {
-                self.stt.deepgram.api_key = Some(v);
-            }
-        }
-        if let Ok(v) = std::env::var("GEMINI_API_KEY") {
-            if !v.is_empty() && self.stt.gemini.api_key.is_none() {
-                self.stt.gemini.api_key = Some(v);
-            }
-        }
     }
 
-    /// Return a sanitized JSON view of config with API keys / secrets redacted.
+    /// Return a sanitized JSON view of config with secrets redacted.
     pub fn redacted(&self) -> serde_json::Value {
         serde_json::json!({
+            "mode": "100% local (on-device TinyASR, zero cloud audio uploads)",
             "server": {
                 "host": self.server.host,
                 "port": self.server.port,
@@ -414,22 +340,7 @@ impl AppConfig {
                     "threads": self.stt.tinyasr.threads,
                     "beam": self.stt.tinyasr.beam,
                     "hotwords": self.stt.tinyasr.hotwords,
-                },
-                "openai": {
-                    "configured": self.stt.openai.api_key.is_some(),
-                    "base_url": self.stt.openai.base_url,
-                    "model": self.stt.openai.model,
-                },
-                "deepgram": {
-                    "configured": self.stt.deepgram.api_key.is_some(),
-                    "base_url": self.stt.deepgram.base_url,
-                    "model": self.stt.deepgram.model,
-                },
-                "gemini": {
-                    "configured": self.stt.gemini.api_key.is_some(),
-                    "base_url": self.stt.gemini.base_url,
-                    "model": self.stt.gemini.model,
-                },
+                }
             }
         })
     }

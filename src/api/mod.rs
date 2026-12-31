@@ -67,9 +67,9 @@ pub fn build_router(engine: SharedEngine) -> Router {
             "/api/v1/webhooks/deliveries",
             get(routes::list_webhook_deliveries),
         )
-        // Runtime config, providers & local models
+        // Local config, language/hotwords & offline TinyASR packs
         .route("/api/v1/config", get(routes::get_config))
-        .route("/api/v1/config/provider", patch(routes::set_provider))
+        .route("/api/v1/config/stt", patch(routes::configure_stt))
         .route("/api/v1/models", get(routes::list_models))
         .route("/api/v1/models/download", post(routes::download_model))
         // Native Streamable HTTP MCP endpoint (JSON-RPC 2.0)

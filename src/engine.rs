@@ -120,7 +120,7 @@ impl AppEngine {
             .to_string()
     }
 
-    /// Hot-swap the active STT provider at runtime (local_whisper, openai, deepgram, gemini, mock).
+    /// Hot-swap the local STT backend (`tinyasr` or `mock`).
     pub fn set_provider(&self, provider_name: &str) -> Result<String> {
         let cfg = self.config_snapshot();
         let next = build_transcriber(provider_name, &cfg)?;
@@ -137,8 +137,68 @@ impl AppEngine {
             provider: resolved_name.clone(),
             timestamp: Utc::now(),
         });
-        info!(provider = %resolved_name, "Switched active STT provider");
+        info!(provider = %resolved_name, "Updated local STT backend");
         Ok(resolved_name)
+    }
+
+    /// Hot-update local TinyASR language, language pack, beam width, and context-biasing hotwords
+    /// without restarting the tray daemon.
+    pub fn configure_stt(
+        &self,
+        language: Option<String>,
+        model_pack: Option<String>,
+        hotwords: Option<Vec<String>>,
+        beam: Option<usize>,
+    ) -> Result<serde_json::Value> {
+        let updated_cfg = {
+            let mut cfg_guard = self.config.write().expect("config lock poisoned");
+            if let Some(lang) = language {
+                let clean = lang.trim().to_string();
+                if !clean.is_empty() {
+                    if model_pack.is_none() {
+                        cfg_guard.stt.tinyasr.model_pack =
+                            crate::stt::tinyasr::resolve_pack_alias(&clean);
+                    }
+                    cfg_guard.stt.language = Some(clean);
+                }
+            }
+            if let Some(pack) = model_pack {
+                let clean = pack.trim().to_string();
+                if !clean.is_empty() {
+                    cfg_guard.stt.tinyasr.model_pack =
+                        crate::stt::tinyasr::resolve_pack_alias(&clean);
+                }
+            }
+            if let Some(words) = hotwords {
+                cfg_guard.stt.tinyasr.hotwords = words;
+            }
+            if let Some(b) = beam {
+                cfg_guard.stt.tinyasr.beam = b.clamp(1, 8);
+            }
+            cfg_guard.clone()
+        };
+
+        let active_name = self.active_provider_name();
+        let next = build_transcriber(&active_name, &updated_cfg)?;
+        {
+            let mut guard = self.transcriber.write().expect("transcriber lock poisoned");
+            *guard = next;
+        }
+        let summary = format!(
+            "{}:{}",
+            updated_cfg.stt.tinyasr.model_pack,
+            updated_cfg.stt.language.as_deref().unwrap_or("en")
+        );
+        self.events.publish(StreamEvent::ProviderChanged {
+            provider: summary,
+            timestamp: Utc::now(),
+        });
+        info!(
+            pack = %updated_cfg.stt.tinyasr.model_pack,
+            lang = ?updated_cfg.stt.language,
+            "Updated local TinyASR configuration"
+        );
+        Ok(updated_cfg.redacted()["stt"].clone())
     }
 
     pub fn list_devices(&self) -> Vec<AudioDeviceInfo> {

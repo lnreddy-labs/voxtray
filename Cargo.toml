@@ -2,7 +2,7 @@
 name = "voxtray"
 version = "0.1.0"
 edition = "2021"
-description = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with native MCP, REST, WebSocket, SSE, and Webhook APIs."
+description = "100% local, cross-platform tray-only dual-channel meeting & voice transcription daemon powered by Telegram TinyASR with native MCP, REST, WebSocket, SSE, and Webhook APIs."
 license = "MIT"
 
 [features]
@@ -28,14 +28,14 @@ directories = "5.0"
 # Storage (bundled SQLite3 with FTS5)
 rusqlite = { version = "0.32", features = ["bundled"] }
 
-# HTTP client (pure Rust TLS for cross-platform builds)
-reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
+# HTTP client (used strictly for local webhooks, localhost MCP bridge, and one-time offline pack downloads)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 
 # Audio capture & WAV codec
 cpal = "0.15"
 hound = "3.5"
 
-# Pure-Rust offline ASR engine (Telegram TinyASR, Apache-2.0)
+# Pure-Rust 100% offline ASR engine (Telegram TinyASR, Apache-2.0)
 tinyasr = { git = "https://github.com/dkaraush/tinyasr.git", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84", optional = true }
 flate2 = "1.0"
 
@@ -54,7 +54,6 @@ async-trait = "0.1"
 hmac = "0.12"
 sha2 = "0.10"
 hex = "0.4"
-base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3.14"

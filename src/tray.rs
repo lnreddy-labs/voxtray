@@ -13,7 +13,7 @@ enum TrayUserEvent {
     StateChanged {
         recording: bool,
         paused: bool,
-        provider: String,
+        language: String,
     },
     MenuClicked(tray_icon::menu::MenuId),
 }
@@ -27,7 +27,7 @@ enum IconState {
 }
 
 /// Run the cross-platform tray-only UI on the main OS thread while the Tokio runtime
-/// handles Axum APIs, audio capture, STT, and webhooks in the background.
+/// handles Axum APIs, MCP, dual-channel audio capture, local TinyASR, and webhooks in the background.
 #[cfg(feature = "tray")]
 pub fn run_tray_loop(
     engine: Arc<AppEngine>,
@@ -58,7 +58,7 @@ pub fn run_tray_loop(
         let _ = menu_proxy.send_event(TrayUserEvent::MenuClicked(ev.id));
     }));
 
-    // Subscribe to EventBus so API-triggered start/stop/pause/provider changes update the tray icon & menu!
+    // Subscribe to EventBus so API/MCP-triggered state changes update the tray icon & menu!
     let ev_proxy = proxy.clone();
     let ev_engine = engine.clone();
     runtime.spawn(async move {
@@ -73,37 +73,55 @@ pub fn run_tray_loop(
                     | StreamEvent::ProviderChanged { .. }
             ) {
                 if let Ok(st) = ev_engine.status().await {
+                    let lang = ev_engine
+                        .config_snapshot()
+                        .stt
+                        .language
+                        .unwrap_or_else(|| "en".into());
                     let _ = ev_proxy.send_event(TrayUserEvent::StateChanged {
                         recording: st.recording,
                         paused: st.paused,
-                        provider: st.active_provider,
+                        language: lang,
                     });
                 }
             }
         }
     });
 
+    let initial_lang = engine
+        .config_snapshot()
+        .stt
+        .language
+        .unwrap_or_else(|| "en".into());
+
     // Build tray menu items
     let status_item = MenuItem::new(
-        format!("VoxTray — Idle ({})", engine.active_provider_name()),
+        format!("VoxTray — Idle (100% Local · {initial_lang})"),
         false,
         None,
     );
     let toggle_rec_item = MenuItem::new("Start Recording", true, None);
     let pause_item = MenuItem::new("Pause Recording", false, None);
 
-    let prov_local = MenuItem::new("TinyASR (Offline)", true, None);
-    let prov_openai = MenuItem::new("OpenAI Whisper", true, None);
-    let prov_deepgram = MenuItem::new("Deepgram Nova", true, None);
-    let prov_gemini = MenuItem::new("Google Gemini", true, None);
-    let provider_submenu = Submenu::with_items(
-        "STT Provider",
+    // Quick on-device TinyASR language selector
+    let lang_en = MenuItem::new("English (en)", true, None);
+    let lang_hi = MenuItem::new("Hindi (hi)", true, None);
+    let lang_te = MenuItem::new("Telugu (te)", true, None);
+    let lang_ta = MenuItem::new("Tamil (ta)", true, None);
+    let lang_kn = MenuItem::new("Kannada (kn)", true, None);
+    let lang_es = MenuItem::new("Spanish (es)", true, None);
+    let lang_fr = MenuItem::new("French (fr)", true, None);
+    let lang_de = MenuItem::new("German (de)", true, None);
+    let language_submenu = Submenu::with_items(
+        "Language (On-Device TinyASR)",
         true,
-        &[&prov_local, &prov_openai, &prov_deepgram, &prov_gemini],
+        &[
+            &lang_en, &lang_hi, &lang_te, &lang_ta, &lang_kn, &lang_es, &lang_fr, &lang_de,
+        ],
     )
-    .context("failed to build provider submenu")?;
+    .context("failed to build language submenu")?;
 
-    let api_info_item = MenuItem::new(format!("API: http://{bind_addr}"), false, None);
+    let api_info_item = MenuItem::new(format!("Local MCP/API: http://{bind_addr}"), false, None);
     let quit_item = MenuItem::new("Quit VoxTray", true, None);
 
     let menu = Menu::new();
@@ -113,7 +131,7 @@ pub fn run_tray_loop(
         &toggle_rec_item,
         &pause_item,
         &PredefinedMenuItem::separator(),
-        &provider_submenu,
+        &language_submenu,
         &api_info_item,
         &PredefinedMenuItem::separator(),
         &quit_item,
@@ -126,7 +144,7 @@ pub fn run_tray_loop(
 
     let tray_icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_tooltip("VoxTray — Idle (Click for controls)")
+        .with_tooltip("VoxTray — Idle (100% Local)")
         .with_icon(idle_icon.clone())
         .build()
         .context("failed to create OS system tray icon")?;
@@ -135,10 +153,16 @@ pub fn run_tray_loop(
 
     let toggle_id = toggle_rec_item.id().clone();
     let pause_id = pause_item.id().clone();
-    let prov_local_id = prov_local.id().clone();
-    let prov_openai_id = prov_openai.id().clone();
-    let prov_deepgram_id = prov_deepgram.id().clone();
-    let prov_gemini_id = prov_gemini.id().clone();
+    let lang_map = vec![
+        (lang_en.id().clone(), "en"),
+        (lang_hi.id().clone(), "hi"),
+        (lang_te.id().clone(), "te"),
+        (lang_ta.id().clone(), "ta"),
+        (lang_kn.id().clone(), "kn"),
+        (lang_es.id().clone(), "es"),
+        (lang_fr.id().clone(), "fr"),
+        (lang_de.id().clone(), "de"),
+    ];
     let quit_id = quit_item.id().clone();
 
     let mut is_recording = false;
@@ -152,7 +176,7 @@ pub fn run_tray_loop(
                 TrayUserEvent::StateChanged {
                     recording,
                     paused,
-                    provider,
+                    language,
                 } => {
                     is_recording = recording;
                     is_paused = paused;
@@ -160,8 +184,8 @@ pub fn run_tray_loop(
                         if recording && paused {
                             (
                                 paused_icon.clone(),
-                                format!("VoxTray — Paused ({provider})"),
-                                format!("VoxTray — Paused ({provider})"),
+                                format!("VoxTray — Paused (Local · {language})"),
+                                format!("VoxTray — Paused (100% Local · {language})"),
                                 "Stop Recording",
                                 "Resume Recording",
                                 true,
@@ -169,8 +193,8 @@ pub fn run_tray_loop(
                         } else if recording {
                             (
                                 rec_icon.clone(),
-                                format!("VoxTray — Recording ({provider})"),
-                                format!("VoxTray — Recording ({provider})"),
+                                format!("VoxTray — Recording (Local · {language})"),
+                                format!("VoxTray — Recording (100% Local · {language})"),
                                 "Stop Recording",
                                 "Pause Recording",
                                 true,
@@ -178,8 +202,8 @@ pub fn run_tray_loop(
                         } else {
                             (
                                 idle_icon.clone(),
-                                format!("VoxTray — Idle ({provider})"),
-                                format!("VoxTray — Idle ({provider})"),
+                                format!("VoxTray — Idle (Local · {language})"),
+                                format!("VoxTray — Idle (100% Local · {language})"),
                                 "Start Recording",
                                 "Pause Recording",
                                 false,
@@ -226,21 +250,12 @@ pub fn run_tray_loop(
                                 let _ = eng.pause_recording().await;
                             });
                         }
-                    } else if id == prov_local_id {
-                        if let Err(e) = engine.set_provider("tinyasr") {
-                            warn!(error = %e, "failed to switch to tinyasr");
-                        }
-                    } else if id == prov_openai_id {
-                        if let Err(e) = engine.set_provider("openai") {
-                            warn!(error = %e, "failed to switch to openai");
-                        }
-                    } else if id == prov_deepgram_id {
-                        if let Err(e) = engine.set_provider("deepgram") {
-                            warn!(error = %e, "failed to switch to deepgram");
-                        }
-                    } else if id == prov_gemini_id {
-                        if let Err(e) = engine.set_provider("gemini") {
-                            warn!(error = %e, "failed to switch to gemini");
+                    } else if let Some((_, lang_code)) = lang_map.iter().find(|(mid, _)| *mid == id)
+                    {
+                        if let Err(e) =
+                            engine.configure_stt(Some((*lang_code).to_string()), None, None, None)
+                        {
+                            warn!(language = lang_code, error = %e, "failed to switch language");
                         }
                     } else if id == quit_id {
                         let eng = engine.clone();
@@ -277,15 +292,13 @@ fn build_status_icon(state: IconState) -> Result<tray_icon::Icon> {
             let idx = (y * SIZE + x) * 4;
 
             if dist <= 14.2 {
-                // Smooth outer circle edge
                 let alpha = ((14.2 - dist).clamp(0.0, 1.0) * 255.0) as u8;
                 let mut r = bg_r;
                 let mut g = bg_g;
                 let mut b = bg_b;
 
-                // Inner white glyph depending on state
                 let is_glyph = match state {
-                    IconState::Recording => dist <= 5.5, // Solid white recording dot
+                    IconState::Recording => dist <= 5.5,
                     IconState::Paused => {
                         let in_y = dy.abs() <= 6.0;
                         let left_bar = (-5.5..=-2.0).contains(&dx);
@@ -293,7 +306,6 @@ fn build_status_icon(state: IconState) -> Result<tray_icon::Icon> {
                         in_y && (left_bar || right_bar)
                     }
                     IconState::Idle => {
-                        // Simple stylized waveform / mic capsule
                         let capsule = dx.abs() <= 3.0 && (-7.0..=1.5).contains(&dy);
                         let stand = dx.abs() <= 1.2 && (2.5..=7.5).contains(&dy);
                         let base = dx.abs() <= 4.5 && (6.5..=8.0).contains(&dy);
