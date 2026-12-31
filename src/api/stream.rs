@@ -47,7 +47,7 @@ async fn handle_ws(socket: WebSocket, engine: SharedEngine, filter: StreamFilter
     let (mut sender, mut receiver) = socket.split();
     let mut rx = engine.events.subscribe();
 
-    // Send initial connection snapshot so Jarvis immediately knows current recording state.
+    // Send initial connection snapshot so subscribers immediately know current recording state.
     if let Ok(st) = engine.status().await {
         let hello = serde_json::json!({
             "event": "connected",

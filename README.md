@@ -7,20 +7,24 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Pure Rust](https://img.shields.io/badge/Rust-100%25%20Local%20TinyASR-f97316?style=flat-square)](https://github.com/dkaraush/tinyasr)
 
-**VoxTray** is a lightweight, cross-platform **tray-only** meeting & voice transcription daemon built in **pure Rust**. It listens to **both sides** of your meetings, calls, and voice recordings simultaneously — separating your **microphone (`Me`)** from **system/desktop loopback audio (`Remote`)** — transcribes everything **100% on-device** using **Telegram's Apache-2.0 TinyASR**, stores searchable history in local **SQLite FTS5**, and exposes a **native MCP (Model Context Protocol) server** alongside REST, WebSocket, SSE, and HMAC-signed Webhook APIs so proactive AI assistants like **Jarvis** can tap into your live and historical spoken context.
+**VoxTray** is a lightweight, cross-platform **tray-only dual-channel audio recorder and real-time speech-to-text daemon** written in **pure Rust**. It captures both sides of any conversation or audio stream simultaneously — your **microphone (`Me`)** and **system/desktop loopback audio (`Remote`)** — transcribes everything **100% on-device** using [Telegram TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0), archives every transcript in local **SQLite FTS5**, and exposes **REST, WebSocket, SSE, HMAC Webhook, and native MCP APIs** so any local tool, script, or client can control recordings and query transcripts programmatically.
 
-> **Showcase & Prebuilt Downloads:** [https://lnreddy-labs.github.io/voxtray/](https://lnreddy-labs.github.io/voxtray/)
+> **Website & Prebuilt Downloads:** [https://lnreddy-labs.github.io/voxtray/](https://lnreddy-labs.github.io/voxtray/)
 
 ---
 
-## Why VoxTray?
+## Core Capabilities
 
-- **100% Local & Private — Zero Cloud STT**: No cloud speech APIs, no API keys, no audio uploads, no monthly transcription bills. After a one-time ~32–38 MB offline language pack download, VoxTray works completely air-gapped.
-- **True Dual-Channel Speaker Separation**: Captures your local **microphone (`me`)** and **system loopback audio (`remote`)** independently through separate 16 kHz adaptive VAD pipelines — so you never lose track of who said what on Zoom, Google Meet, Teams, Discord, or podcasts.
-- **Tray-Only Native Binary (Zero Bloat)**: Runs silently in your OS menu bar / notification tray with zero main windows and no macOS Dock icon (`ActivationPolicy::Accessory`). Programmatic status icons show **Idle**, **Recording**, and **Paused** at a glance, with a built-in on-device language switcher and `--headless` daemon mode.
-- **Pure-Rust On-Device TinyASR Engine**: Powered by [Telegram TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0) with hand-tuned CPU SIMD kernels (NEON, AVX2, AVX-512), built-in **Silero VAD**, word timestamps, punctuation, **hotword context biasing** (boost `"Jarvis"`, teammate names, or technical terms), and 75 languages (~32–38 MB per pack, ~60×–150× realtime on CPU — no GPU, no CMake, no C++ compiler).
-- **Native Rust MCP Server (Stdio + Streamable HTTP)**: Plugs straight into Jarvis, Claude Desktop, Cursor, or any MCP host via `voxtray mcp` (stdio) or `POST http://127.0.0.1:4829/mcp` — zero Python or Node.js wrappers required.
-- **Built for Proactive AI Assistants**: Dedicated `GET /api/v1/context/recent?minutes=15` endpoint, instant SQLite **FTS5 + BM25** full-text search across all past meetings, real-time **WebSocket** & **SSE** streams, and **HMAC-SHA256 signed push webhooks** with retry and delivery logs.
+- **100% Local & Air-Gap Ready**: Zero cloud speech APIs, zero API keys, zero audio uploads, zero subscriptions. After a one-time ~32–38 MB offline language pack download, VoxTray operates completely offline.
+- **Dual-Channel Audio Capture (`Me` + `Remote`)**: Records your local **microphone** and **system loopback audio** through two independent 16 kHz adaptive VAD pipelines so both sides of meetings, calls, interviews, or local recordings are cleanly separated and timestamped.
+- **Tray-Only Native Binary**: Runs quietly in the OS menu bar / system tray with zero application windows and no macOS Dock icon (`ActivationPolicy::Accessory`). Programmatic icons display **Idle**, **Recording**, and **Paused** states, with a built-in language switcher and `--headless` daemon mode.
+- **Pure-Rust On-Device TinyASR Engine**: Powered by Apache-2.0 INT4 Zipformer/Zapformer packs (~32–38 MB each) with CPU SIMD kernels (NEON, AVX2, AVX-512), built-in **Silero VAD**, word punctuation, optional **hotword context biasing**, and 75 supported languages — no GPU, no CMake, and no C++ toolchain required.
+- **Local SQLite + FTS5 Transcript Archive**: Every session and utterance is persisted locally with BM25 full-text search, speaker filtering (`me` / `remote`), recent time-window lookups, and exports in **JSON**, **Plain Text**, **Markdown**, and **SRT subtitles**.
+- **Programmable Local APIs + Native MCP**:
+  - **REST API** (`http://127.0.0.1:4829/api/v1/*`) for recording control, session CRUD, WAV file transcription, search, and exports.
+  - **WebSocket & SSE** (`/api/v1/stream/ws`, `/api/v1/stream/sse`) for live utterance and audio-level streaming.
+  - **HMAC-SHA256 Webhooks** with retries and SQLite delivery audit logs.
+  - **Native MCP Server** (`voxtray mcp` stdio & `POST /mcp` Streamable HTTP) exposing 14 tools, 5 resources, and 2 prompts.
 
 ---
 
@@ -47,8 +51,8 @@
           ┌─────────────┘      │      └─────────────┐
           ▼                    ▼                    ▼
   ┌───────────────┐   ┌─────────────────┐   ┌───────────────┐
-  │ Native MCP    │   │ REST + WS + SSE │   │ HMAC Webhooks │
-  │ stdio & /mcp  │   │ 127.0.0.1:4829  │   │ Push to Jarvis│
+  │ REST + WS/SSE │   │  HMAC Webhooks  │   │  Native MCP   │
+  │ 127.0.0.1:4829│   │  Local Push API │   │ stdio & /mcp  │
   └───────────────┘   └─────────────────┘   └───────────────┘
 ```
 
@@ -56,15 +60,15 @@
 
 ## Installation
 
-### Option 1: Download Prebuilt Binary (Recommended)
+### Option 1: Prebuilt Binaries (Recommended)
 
-Grab the latest binary for **Windows (x64)**, **macOS (Apple Silicon / Intel)**, or **Linux (x64)** from the [VoxTray Showcase & Downloads page](https://lnreddy-labs.github.io/voxtray/) or [GitHub Releases](https://github.com/lnreddy-labs/voxtray/releases/latest).
+Download the latest native binary for **Windows (x64)**, **macOS (Apple Silicon / Intel)**, or **Linux (x64)** from the [VoxTray Downloads page](https://lnreddy-labs.github.io/voxtray/) or [GitHub Releases](https://github.com/lnreddy-labs/voxtray/releases/latest).
 
-### Option 2: Build from Source (Pure Rust — No CMake/C++ Required)
+### Option 2: Build from Source (Pure Rust)
 
 **Requirements:**
 - **Windows 10/11**: Rust `>= 1.85`. System loopback capture works **out of the box** via WASAPI.
-- **macOS**: Rust `>= 1.85`. For system audio loopback, install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`) and select a **Multi-Output Device** in *Audio MIDI Setup*.
+- **macOS**: Rust `>= 1.85`. For system loopback capture, install [BlackHole 2ch](https://existential.audio/blackhole/) (`brew install blackhole-2ch`) and select a **Multi-Output Device** in *Audio MIDI Setup*.
 - **Linux**: Rust `>= 1.85` + `libasound2-dev libgtk-3-dev libayatana-appindicator3-dev libxdo-dev` (plus `pulseaudio-utils` or `pipewire-pulse` for automatic `@DEFAULT_MONITOR@` loopback).
 
 ```bash
@@ -83,28 +87,28 @@ cargo build --release
 # English (+ Spanish, Italian, Portuguese) + Silero VAD
 voxtray model download en
 
-# Short aliases resolve automatically:
+# Short language aliases resolve automatically:
 voxtray model download hi     # hi-mr-ur (Hindi, Marathi, Urdu)
 voxtray model download te     # ta-te-kn-ml (Tamil, Telugu, Kannada, Malayalam)
 voxtray model download fr     # fr-de (French, German)
-voxtray model list            # View all supported packs & install status
+voxtray model list            # View all supported offline packs & install status
 ```
 
-Once downloaded, **no internet connection is needed** for recording, transcription, search, or MCP/API usage.
+Once downloaded, **no internet connection is required** for recording, transcription, search, or API usage.
 
-### 2. Launch the Tray App
+### 2. Launch VoxTray
 
 ```bash
-# Start in system tray + local API & MCP on http://127.0.0.1:4829
+# Start in system tray + local server on http://127.0.0.1:4829
 voxtray
 
 # Auto-start recording on launch with a specific language
 voxtray run --auto-record --language en
 
-# Run headless (no GUI/tray — great for servers or systemd)
+# Run headless without a system tray (servers, SSH, or systemd)
 voxtray run --headless
 
-# Inspect detected microphones & loopback devices
+# List detected microphones & system loopback devices
 voxtray devices
 
 # Generate a starter config.toml
@@ -112,21 +116,37 @@ voxtray config init
 ```
 
 ### 3. System Tray Controls
-Right-click (or click on macOS/Linux) the VoxTray icon in your system tray:
-- **Status Indicator**: Slate mic (**Idle**), Crimson dot (**Recording**), Amber bars (**Paused**) — automatically synced even when Jarvis starts/stops recordings via MCP or REST.
+Click / right-click the VoxTray tray icon:
+- **Status Indicator**: Slate mic (**Idle**), Crimson dot (**Recording**), Amber bars (**Paused**) — automatically synced with API/MCP state changes.
 - **Start / Stop Recording** & **Pause / Resume Recording**
-- **Language (On-Device TinyASR)** submenu — switch active language (`en`, `hi`, `te`, `ta`, `kn`, `es`, `fr`, `de`) live without restarting.
+- **Language (On-Device TinyASR)** submenu — switch active language (`en`, `hi`, `te`, `ta`, `kn`, `es`, `fr`, `de`) at runtime.
 - **Quit VoxTray** — cleanly flushes any trailing speech buffers before exiting.
 
 ---
 
-## Connecting Jarvis (or Any AI Assistant) via MCP
+## Local HTTP, WebSocket, SSE & Webhook API (`http://127.0.0.1:4829`)
 
-VoxTray embeds a spec-compliant **MCP (Model Context Protocol, JSON-RPC 2.0)** server directly inside the binary.
+| Category | Endpoints |
+|---|---|
+| **Health & Devices** | `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/devices` |
+| **Recording Control** | `POST /api/v1/recording/{start,stop,pause,resume,toggle}` |
+| **Sessions & Exports** | `GET /api/v1/sessions`, `GET /api/v1/sessions/current`, `GET/PATCH/DELETE /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/transcript?format=json\|text\|markdown\|srt` |
+| **WAV File Transcription** | `POST /api/v1/sessions/{id}/transcribe` (raw WAV), `POST /api/v1/transcribe` (multipart WAV) |
+| **Search & Recent Window** | `GET /api/v1/search?q=...&speaker=me\|remote`, `GET /api/v1/context/recent?minutes=15&format=json\|text` |
+| **Real-Time Streams** | `ws://127.0.0.1:4829/api/v1/stream/ws`, `http://127.0.0.1:4829/api/v1/stream/sse` |
+| **Push Webhooks** | `GET/POST /api/v1/webhooks`, `DELETE /api/v1/webhooks/{id}`, `POST /api/v1/webhooks/{id}/test`, `GET /api/v1/webhooks/deliveries` |
+| **Config & Offline Packs** | `GET /api/v1/config`, `PATCH /api/v1/config/stt`, `GET /api/v1/models`, `POST /api/v1/models/download` |
+| **MCP** | `POST /mcp` (Streamable HTTP JSON-RPC 2.0) |
 
-### Stdio MCP (`voxtray mcp`) — Recommended
+> If `VOXTRAY_API_KEY` (or `server.auth_token` in `config.toml`) is set, include `Authorization: Bearer <token>` (or `?token=<token>` for WebSocket/SSE). Webhooks include `X-VoxTray-Event` and optional `X-VoxTray-Signature-256: sha256=<hmac-hex>`.
 
-Add to your MCP host config (Jarvis, Claude Desktop, Cursor, Antigravity, etc.):
+---
+
+## Native MCP Interface (Stdio & Streamable HTTP)
+
+VoxTray embeds a native **Model Context Protocol (JSON-RPC 2.0)** server directly in the binary.
+
+### Stdio Transport (`voxtray mcp`)
 
 ```json
 {
@@ -139,10 +159,10 @@ Add to your MCP host config (Jarvis, Claude Desktop, Cursor, Antigravity, etc.):
 }
 ```
 
-- **Default bridge mode (`["mcp"]`)**: forwards calls directly to your running VoxTray tray daemon (`http://127.0.0.1:4829/mcp`) so Jarvis controls live recordings in real time.
-- **Standalone mode (`["mcp", "--standalone"]`)**: opens your local SQLite archive & TinyASR directly without needing the tray app running.
+- **Default bridge mode (`["mcp"]`)**: connects to the running VoxTray tray daemon (`http://127.0.0.1:4829/mcp`).
+- **Standalone mode (`["mcp", "--standalone"]`)**: opens local SQLite storage & TinyASR directly without the tray daemon running.
 
-### Streamable HTTP MCP (`POST /mcp`)
+### Streamable HTTP Transport (`POST /mcp`)
 
 ```json
 {
@@ -154,13 +174,11 @@ Add to your MCP host config (Jarvis, Claude Desktop, Cursor, Antigravity, etc.):
 }
 ```
 
-> If `VOXTRAY_API_KEY` (or `server.auth_token` in `config.toml`) is set, pass `Authorization: Bearer <token>` (or `?token=<token>` on WebSocket/SSE).
-
-### MCP Tools (14)
+### Exposed MCP Tools (14)
 
 | Tool | Purpose |
 |---|---|
-| `voxtray_status` | Live recording state, active devices, local TinyASR status, archive stats |
+| `voxtray_status` | Live recording state, active devices, local TinyASR settings, archive stats |
 | `voxtray_list_devices` | List detected microphones and system loopback devices |
 | `voxtray_start_recording` | Start dual-channel recording (`title`, `tags`, `capture_mic`, `capture_system`, `language`, `save_audio`) |
 | `voxtray_stop_recording` | Stop recording, flush VAD buffers, emit `session.ended` webhooks, return full transcript |
@@ -170,32 +188,13 @@ Add to your MCP host config (Jarvis, Claude Desktop, Cursor, Antigravity, etc.):
 | `voxtray_list_sessions` | List past/active sessions (filter by `status`, `tag`, `limit`) |
 | `voxtray_get_transcript` | Full transcript for any session UUID (`text`, `markdown`, `srt`, `json`) |
 | `voxtray_search_transcripts` | SQLite FTS5 + BM25 search across all transcripts (`query`, `speaker`, `session_id`, `limit`) |
-| `voxtray_get_recent_context` | Prompt-ready transcript of everything spoken in the last `N` minutes (default `15`) |
+| `voxtray_get_recent_context` | Formatted transcript of everything spoken in the last `N` minutes (default `15`) |
 | `voxtray_transcribe_wav_file` | Transcribe any local `.wav` file on-device into the searchable archive |
 | `voxtray_manage_webhooks` | List, register, delete, or test HMAC-signed push webhooks |
 | `voxtray_configure_stt` | Hot-update local TinyASR `language`, `model_pack`, `hotwords`, and `beam` live |
 
-### MCP Resources & Prompts
-- **Resources**: `voxtray://status`, `voxtray://sessions/current`, `voxtray://context/recent`, `voxtray://sessions`, `voxtray://sessions/{session_id}`
-- **Prompts**: `summarize_meeting` (`session_id` optional), `proactive_checkin` (`minutes` optional, default `15`)
-
----
-
-## Local HTTP, WebSocket, SSE & Webhook API (`http://127.0.0.1:4829`)
-
-| Category | Endpoints |
-|---|---|
-| **MCP** | `POST /mcp` |
-| **Health & Devices** | `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/devices` |
-| **Recording Control** | `POST /api/v1/recording/{start,stop,pause,resume,toggle}` |
-| **Sessions & Exports** | `GET /api/v1/sessions`, `GET /api/v1/sessions/current`, `GET/PATCH/DELETE /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/transcript?format=json\|text\|markdown\|srt` |
-| **Audio Upload** | `POST /api/v1/sessions/{id}/transcribe` (raw WAV), `POST /api/v1/transcribe` (multipart WAV) |
-| **Jarvis Memory** | `GET /api/v1/search?q=...&speaker=me\|remote`, `GET /api/v1/context/recent?minutes=15&format=json\|text` |
-| **Real-Time Streams** | `ws://127.0.0.1:4829/api/v1/stream/ws`, `http://127.0.0.1:4829/api/v1/stream/sse` |
-| **Push Webhooks** | `GET/POST /api/v1/webhooks`, `DELETE /api/v1/webhooks/{id}`, `POST /api/v1/webhooks/{id}/test`, `GET /api/v1/webhooks/deliveries` |
-| **Config & Packs** | `GET /api/v1/config`, `PATCH /api/v1/config/stt`, `GET /api/v1/models`, `POST /api/v1/models/download` |
-
-Webhook requests include `X-VoxTray-Event` and, when a secret is configured, `X-VoxTray-Signature-256: sha256=<hmac-hex>` with automatic retries and SQLite delivery audit logs.
+**Resources**: `voxtray://status`, `voxtray://sessions/current`, `voxtray://context/recent`, `voxtray://sessions`, `voxtray://sessions/{session_id}`  
+**Prompts**: `summarize_meeting` (`session_id` optional), `recent_recap` (`minutes` optional, default `15`)
 
 ---
 
@@ -203,15 +202,15 @@ Webhook requests include `X-VoxTray-Event` and, when a secret is configured, `X-
 
 Copy [`config.example.toml`](config.example.toml) or run `voxtray config init`:
 - **Linux**: `~/.config/voxtray/config.toml`
-- **macOS**: `~/Library/Application Support/ai.jarvis.voxtray/config.toml`
-- **Windows**: `%APPDATA%\jarvis\voxtray\config\config.toml`
+- **macOS**: `~/Library/Application Support/io.voxtray.voxtray/config.toml`
+- **Windows**: `%APPDATA%\voxtray\voxtray\config\config.toml`
 
-Key environment variables: `VOXTRAY_HOST`, `VOXTRAY_PORT`, `VOXTRAY_API_KEY`, `VOXTRAY_DATA_DIR`, `VOXTRAY_LANGUAGE`, `VOXTRAY_TINYASR_PACK`, `VOXTRAY_TINYASR_HOTWORDS`.
+Environment variable overrides: `VOXTRAY_HOST`, `VOXTRAY_PORT`, `VOXTRAY_API_KEY`, `VOXTRAY_DATA_DIR`, `VOXTRAY_LANGUAGE`, `VOXTRAY_TINYASR_PACK`, `VOXTRAY_TINYASR_HOTWORDS`.
 
 ---
 
 ## Privacy & Credits
 
-- **License**: VoxTray is released under the [MIT License](LICENSE).
+- **License**: Released under the [MIT License](LICENSE).
 - **On-Device ASR**: Powered by [Telegram TinyASR](https://github.com/dkaraush/tinyasr) (Apache-2.0) and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
-- **Privacy Guarantee**: VoxTray binds to `127.0.0.1` by default and never uploads audio or transcripts to any third-party cloud service.
+- **Privacy**: VoxTray binds to `127.0.0.1` by default and never uploads audio or transcripts to any third-party cloud service.

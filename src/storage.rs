@@ -364,7 +364,6 @@ impl Storage {
     }
 
     /// Retrieve recent transcript segments across all sessions within the last `minutes` minutes.
-    /// Designed for proactive AI assistants (Jarvis) to pull live conversational context.
     pub fn get_recent_segments(
         &self,
         minutes: i64,

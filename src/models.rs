@@ -147,7 +147,7 @@ pub struct SearchHit {
     pub score: f64,
 }
 
-/// Registered webhook destination for pushing real-time events to Jarvis or other tools.
+/// Registered webhook destination for pushing real-time transcription events to local tools.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebhookConfig {
     pub id: Uuid,

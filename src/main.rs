@@ -16,7 +16,7 @@ use voxtray::stt::tinyasr::{download_tinyasr_pack, resolve_pack_alias, KNOWN_TIN
 #[command(
     name = "voxtray",
     version,
-    about = "Cross-platform tray-only dual-channel meeting & voice transcription daemon with native MCP & APIs for Jarvis"
+    about = "100% local cross-platform tray-only dual-channel audio recorder & speech-to-text daemon with REST, WebSocket, SSE, Webhook, and MCP APIs"
 )]
 struct Cli {
     /// Path to TOML configuration file.
@@ -50,7 +50,7 @@ enum Commands {
         #[arg(long)]
         auto_record: bool,
     },
-    /// Run as an MCP (Model Context Protocol) server over stdio for Jarvis or any MCP host.
+    /// Run as an MCP (Model Context Protocol) server over stdio for any MCP-compatible client.
     /// By default proxies to the running VoxTray tray daemon's `/mcp` endpoint; pass `--standalone`
     /// to open the SQLite archive directly without the tray daemon.
     Mcp {

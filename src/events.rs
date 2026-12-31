@@ -132,7 +132,7 @@ impl WebhookDispatcher {
             "timestamp": Utc::now().to_rfc3339(),
             "event": "webhook.test",
             "payload": {
-                "message": "Hello from VoxTray! Your proactive Jarvis webhook endpoint is connected."
+                "message": "Hello from VoxTray! Your webhook endpoint is connected."
             }
         });
         let body = serde_json::to_vec(&envelope).unwrap_or_default();

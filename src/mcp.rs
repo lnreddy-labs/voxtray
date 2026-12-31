@@ -99,7 +99,7 @@ pub async fn handle_mcp_request(
                         "name": "voxtray",
                         "version": env!("CARGO_PKG_VERSION")
                     },
-                    "instructions": "VoxTray captures both microphone ('me') and system/meeting loopback audio ('remote'), persists transcripts in SQLite FTS5, and lets proactive AI assistants like Jarvis control recordings, pull recent spoken context, search past meetings, and manage webhooks."
+                    "instructions": "VoxTray is a 100% local dual-channel audio recorder and transcription daemon. It captures microphone ('me') and system loopback audio ('remote'), transcribes on-device with TinyASR, stores transcripts in SQLite FTS5, and provides recording control, full transcript retrieval, recent audio window lookup, full-text search, and webhook management."
                 }),
             )
         }
@@ -122,7 +122,7 @@ pub async fn handle_mcp_request(
                     {
                         "uri": "voxtray://status",
                         "name": "VoxTray Status",
-                        "description": "Current recording status, active audio devices, and active STT provider.",
+                        "description": "Current recording status, active audio devices, and active STT configuration.",
                         "mimeType": "application/json"
                     },
                     {
@@ -133,8 +133,8 @@ pub async fn handle_mcp_request(
                     },
                     {
                         "uri": "voxtray://context/recent",
-                        "name": "Recent Spoken Context (Last 15 Minutes)",
-                        "description": "Prompt-ready transcript of everything spoken across the last 15 minutes.",
+                        "name": "Recent Transcript Window (Last 15 Minutes)",
+                        "description": "Formatted transcript of everything spoken across the last 15 minutes.",
                         "mimeType": "text/plain"
                     },
                     {
@@ -169,7 +169,7 @@ pub async fn handle_mcp_request(
                 "prompts": [
                     {
                         "name": "summarize_meeting",
-                        "description": "Summarize a meeting transcript with key decisions, action items, and owners.",
+                        "description": "Summarize a recorded transcript with key decisions, action items, and speakers.",
                         "arguments": [
                             {
                                 "name": "session_id",
@@ -179,8 +179,8 @@ pub async fn handle_mcp_request(
                         ]
                     },
                     {
-                        "name": "proactive_checkin",
-                        "description": "Review recent spoken conversation to spot commitments, reminders, or tasks Jarvis should proactively help with.",
+                        "name": "recent_recap",
+                        "description": "Review the most recent spoken transcript window to highlight key topics, commitments, and follow-ups.",
                         "arguments": [
                             {
                                 "name": "minutes",
@@ -206,7 +206,7 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "voxtray_status",
-            "description": "Get VoxTray live recording state, active session, active mic & system loopback devices, STT provider, and archive stats.",
+            "description": "Get VoxTray live recording state, active session, active mic & system loopback devices, STT settings, and archive stats.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -229,7 +229,7 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "title": { "type": "string", "description": "Optional meeting or recording title." },
-                    "source": { "type": "string", "description": "Source label, e.g. 'meeting', 'recording', 'jarvis'." },
+                    "source": { "type": "string", "description": "Source label, e.g. 'meeting', 'recording', 'interview'." },
                     "tags": { "type": "array", "items": { "type": "string" } },
                     "capture_mic": { "type": "boolean", "description": "Capture local microphone ('me'). Default true." },
                     "capture_system": { "type": "boolean", "description": "Capture system loopback audio ('remote'). Default true." },
@@ -726,7 +726,7 @@ async fn get_prompt(engine: &Arc<AppEngine>, params: &Value) -> Result<Value> {
                 ]
             }))
         }
-        "proactive_checkin" => {
+        "recent_recap" | "proactive_checkin" => {
             let minutes = args
                 .get("minutes")
                 .and_then(|v| v.as_str())
@@ -752,14 +752,14 @@ async fn get_prompt(engine: &Arc<AppEngine>, params: &Value) -> Result<Value> {
             };
 
             Ok(json!({
-                "description": "Proactive Jarvis check-in based on recent spoken conversation.",
+                "description": "Recap of the most recent spoken transcript window.",
                 "messages": [
                     {
                         "role": "user",
                         "content": {
                             "type": "text",
                             "text": format!(
-                                "Review the last {minutes} minutes of spoken conversation below. Identify any reminders, follow-ups, calendar events, questions to research, or proactive actions Jarvis should offer.\n\n{context}"
+                                "Review the last {minutes} minutes of spoken transcript below. Summarize key topics, commitments, open questions, and follow-up items.\n\n{context}"
                             )
                         }
                     }

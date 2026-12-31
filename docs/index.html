@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>VoxTray — 100% Local Tray-Only Dual-Channel Transcription &amp; Native MCP</title>
-  <meta name="description" content="100% local, pure-Rust tray-only dual-channel meeting & voice transcription daemon powered by Telegram TinyASR with a native MCP server for proactive AI assistants." />
+  <title>VoxTray — 100% Local Tray-Only Dual-Channel Audio Recorder &amp; Speech-to-Text Daemon</title>
+  <meta name="description" content="100% local, pure-Rust tray-only dual-channel audio recorder and live speech-to-text daemon powered by Telegram TinyASR, with SQLite FTS5 search and REST, WebSocket, SSE, Webhook, and MCP APIs." />
   <meta property="og:title" content="VoxTray — 100% Local. Nothing Leaves Your Device." />
-  <meta property="og:description" content="Tray-only dual-channel meeting transcription (Me + Remote) in pure Rust with native MCP, SQLite FTS5 search, WebSocket/SSE, and HMAC webhooks." />
+  <meta property="og:description" content="Cross-platform tray-only dual-channel audio capture (Me + Remote) & offline speech-to-text in pure Rust with SQLite FTS5 search, REST/WS/SSE/Webhooks, and native MCP." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://lnreddy-labs.github.io/voxtray/" />
   <style>
@@ -145,7 +145,7 @@
       font-weight: 800;
       line-height: 1.08;
       letter-spacing: -0.035em;
-      max-width: 860px;
+      max-width: 880px;
       margin: 0 auto 20px;
     }
     .gradient-text {
@@ -156,7 +156,7 @@
     .subtitle {
       font-size: clamp(1.02rem, 1.8vw, 1.2rem);
       color: var(--muted);
-      max-width: 700px;
+      max-width: 720px;
       margin: 0 auto 34px;
     }
 
@@ -220,6 +220,8 @@
       border-bottom: 1px solid var(--border);
       font-size: 0.82rem;
       color: var(--muted);
+      flex-wrap: wrap;
+      gap: 8px;
     }
     .preview-status {
       display: inline-flex;
@@ -276,7 +278,7 @@
     }
     .tag-me { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
     .tag-remote { background: rgba(167, 139, 250, 0.16); color: #c4b5fd; }
-    .mcp-snippet {
+    .api-snippet {
       font-family: var(--mono);
       font-size: 0.8rem;
       color: #cbd5e1;
@@ -518,9 +520,9 @@
         <span>VoxTray</span>
       </a>
       <nav class="nav-links">
-        <a class="hide-sm" href="#features">Features</a>
+        <a class="hide-sm" href="#features">Capabilities</a>
         <a class="hide-sm" href="#downloads">Downloads</a>
-        <a class="hide-sm" href="#mcp">MCP &amp; Quick Start</a>
+        <a class="hide-sm" href="#usage">Usage &amp; APIs</a>
         <a class="nav-gh" href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.03 11.03 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.59.23 2.76.11 3.05.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.42.36.79 1.06.79 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
           GitHub
@@ -533,9 +535,9 @@
     <section class="hero">
       <div class="container">
         <div class="pill"><span class="pill-dot"></span> 100% Local &middot; Nothing Leaves Your Device</div>
-        <h1>Dual-Channel Meeting Memory for <span class="gradient-text">Proactive AI Assistants</span></h1>
+        <h1>Dual-Channel Audio Capture &amp; <span class="gradient-text">Offline Speech-to-Text</span> in Your Tray</h1>
         <p class="subtitle">
-          A pure-Rust, tray-only daemon that listens to both sides of your meetings (<strong>Me</strong> + <strong>Remote</strong>), transcribes 100% offline with Telegram's 34 MB TinyASR, and exposes a native <strong>MCP server</strong> + local APIs for Jarvis.
+          A pure-Rust, tray-only daemon that records both your <strong>microphone (Me)</strong> and <strong>system audio (Remote)</strong>, transcribes 100% on-device with Telegram's 34 MB TinyASR, indexes transcripts in local SQLite FTS5, and exposes REST, WebSocket, SSE, Webhook, and MCP APIs.
         </p>
 
         <div class="cta-row">
@@ -543,7 +545,7 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span id="primary-dl-label">Download Latest Release</span>
           </a>
-          <a class="btn btn-secondary" href="#mcp">Connect via MCP</a>
+          <a class="btn btn-secondary" href="#usage">CLI &amp; API Usage</a>
           <a class="btn btn-secondary" href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">View Source</a>
         </div>
 
@@ -554,32 +556,33 @@
         <div class="preview-shell">
           <div class="preview-bar">
             <span class="preview-status"><span class="rec-pulse"></span> Recording &middot; 100% Local TinyASR (en)</span>
-            <span>MCP: <code>127.0.0.1:4829/mcp</code> &middot; SQLite FTS5</span>
+            <span>API: <code>127.0.0.1:4829</code> &middot; SQLite FTS5</span>
           </div>
           <div class="preview-grid">
             <div class="preview-pane">
-              <div class="pane-label">Live Dual-Channel Transcript</div>
+              <div class="pane-label">Live Dual-Channel Output</div>
               <div class="utt">
                 <span class="tag tag-me">ME</span>
-                <span>Let's lock the architecture spec and ship the beta build by Friday morning.</span>
+                <span>Let's lock the architecture spec and ship the release build by Friday morning.</span>
               </div>
               <div class="utt">
                 <span class="tag tag-remote">REMOTE</span>
-                <span>Sounds great — make sure all speech stays on-device with zero cloud API calls.</span>
+                <span>Sounds great — make sure all speech stays on-device with zero cloud uploads.</span>
               </div>
               <div class="utt">
                 <span class="tag tag-me">ME</span>
-                <span>Already done. Jarvis can pull the last 15 minutes straight over MCP.</span>
+                <span>Already done. Everything is indexed locally and exportable as JSON, Markdown, or SRT.</span>
               </div>
             </div>
             <div class="preview-pane">
-              <div class="pane-label">Native MCP Tool Call (Jarvis)</div>
-              <div class="mcp-snippet"><span class="tok-c">// stdio (`voxtray mcp`) or HTTP `POST /mcp`</span>
+              <div class="pane-label">Local Streaming &amp; API Event</div>
+              <div class="api-snippet"><span class="tok-c">// GET /api/v1/stream/sse or /ws</span>
 {
-  <span class="tok-k">"method"</span>: <span class="tok-s">"tools/call"</span>,
-  <span class="tok-k">"params"</span>: {
-    <span class="tok-k">"name"</span>: <span class="tok-s">"voxtray_get_recent_context"</span>,
-    <span class="tok-k">"arguments"</span>: { <span class="tok-k">"minutes"</span>: 15 }
+  <span class="tok-k">"event"</span>: <span class="tok-s">"segment.created"</span>,
+  <span class="tok-k">"data"</span>: {
+    <span class="tok-k">"speaker"</span>: <span class="tok-s">"remote"</span>,
+    <span class="tok-k">"start_ms"</span>: 4210,
+    <span class="tok-k">"text"</span>: <span class="tok-s">"Sounds great — make sure all speech stays on-device."</span>
   }
 }</div>
             </div>
@@ -599,8 +602,8 @@
           <div class="stat-lbl">Zero audio leaves your machine</div>
         </div>
         <div class="stat">
-          <div class="stat-num">14 Tools</div>
-          <div class="stat-lbl">Native Rust MCP (stdio &amp; HTTP)</div>
+          <div class="stat-num">5 APIs</div>
+          <div class="stat-lbl">REST, WebSocket, SSE, Webhooks &amp; MCP</div>
         </div>
         <div class="stat">
           <div class="stat-num">3 OSes</div>
@@ -612,35 +615,35 @@
     <section id="features">
       <div class="container">
         <div class="section-head">
-          <h2>Built for Always-On Privacy &amp; Proactive AI</h2>
-          <p>Everything runs locally inside one fast Rust binary — no Electron, no Python runtime, no cloud transcription bills.</p>
+          <h2>Native Capabilities, Zero Bloat</h2>
+          <p>One fast pure-Rust binary that stays quietly in your system tray — no Electron, no Python runtime, no cloud transcription bills.</p>
         </div>
 
         <div class="features">
           <div class="card">
             <div class="card-icon">&#127897;</div>
             <h3>Dual-Channel Speaker Separation</h3>
-            <p>Captures your local microphone (<code>Me</code>) and system loopback audio (<code>Remote</code>) independently via WASAPI on Windows, Pulse/PipeWire monitor on Linux, and BlackHole on macOS.</p>
+            <p>Captures your local microphone (<code>Me</code>) and system loopback audio (<code>Remote</code>) simultaneously via WASAPI on Windows, Pulse/PipeWire monitor on Linux, and BlackHole on macOS.</p>
           </div>
           <div class="card">
             <div class="card-icon">&#9889;</div>
             <h3>Pure-Rust Telegram TinyASR</h3>
-            <p>Apache-2.0 on-device INT4 speech engine with CPU SIMD (AVX2/AVX-512/NEON), built-in Silero VAD, punctuation, hotword context biasing, and 75 languages including English, Hindi, Telugu, and Tamil.</p>
-          </div>
-          <div class="card">
-            <div class="card-icon">&#129302;</div>
-            <h3>Native MCP Server Built-In</h3>
-            <p>Connect Jarvis, Claude Desktop, or Cursor via <code>voxtray mcp</code> (stdio) or <code>POST /mcp</code> (Streamable HTTP) with 14 tools, 5 live resources, and 2 meeting prompts.</p>
+            <p>Apache-2.0 on-device INT4 speech engine with CPU SIMD (AVX2/AVX-512/NEON), built-in Silero VAD, punctuation, optional hotword biasing, and 75 languages.</p>
           </div>
           <div class="card">
             <div class="card-icon">&#128269;</div>
-            <h3>SQLite FTS5 + Recent Context</h3>
-            <p>Instant BM25 full-text search across every past meeting, speaker filtering, Markdown/SRT/JSON exports, and <code>/api/v1/context/recent</code> for live LLM prompt awareness.</p>
+            <h3>SQLite FTS5 Search &amp; Exports</h3>
+            <p>Persists every recording and timestamped utterance locally with BM25 full-text search, speaker filtering, recent time-window queries, and JSON, Text, Markdown, or SRT export.</p>
           </div>
           <div class="card">
             <div class="card-icon">&#128225;</div>
-            <h3>WebSocket, SSE &amp; HMAC Webhooks</h3>
-            <p>Stream utterances in real time over WebSocket or Server-Sent Events, or push HMAC-SHA256 signed webhooks to Jarvis on every utterance or meeting end.</p>
+            <h3>REST, WebSocket &amp; SSE APIs</h3>
+            <p>Start/stop recordings, transcribe local WAV files, fetch full transcripts, or subscribe to real-time segment and audio-level streams over localhost HTTP &amp; WebSocket.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon">&#128279;</div>
+            <h3>HMAC Webhooks &amp; Native MCP</h3>
+            <p>Push HMAC-SHA256 signed events with retries and delivery logs to any local endpoint, or invoke all 14 tools directly via native MCP (<code>voxtray mcp</code> stdio or <code>POST /mcp</code>).</p>
           </div>
           <div class="card">
             <div class="card-icon">&#128274;</div>
@@ -655,7 +658,7 @@
       <div class="container">
         <div class="section-head">
           <h2>Download VoxTray</h2>
-          <p>Prebuilt native binaries automatically published from GitHub Releases, plus SHA-256 checksums.</p>
+          <p>Prebuilt native binaries published automatically from GitHub Releases, verified with SHA-256 checksums.</p>
         </div>
 
         <div class="downloads-grid">
@@ -672,7 +675,7 @@
             <div>
               <h3>macOS Apple Silicon</h3>
               <div class="dl-arch">aarch64 / M1–M5 (.tar.gz)</div>
-              <p class="dl-note" style="margin-top:10px;">Tray-only menu bar app (no Dock icon). Pair with BlackHole 2ch for system loopback.</p>
+              <p class="dl-note" style="margin-top:10px;">Tray-only menu bar binary (no Dock icon). Pair with BlackHole 2ch for system loopback.</p>
             </div>
             <a class="dl-btn" data-dl="macos-arm" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Apple Silicon</a>
           </div>
@@ -681,7 +684,7 @@
             <div>
               <h3>macOS Intel</h3>
               <div class="dl-arch">x86_64 (.tar.gz)</div>
-              <p class="dl-note" style="margin-top:10px;">Menu bar native binary for Intel Macs with CoreAudio &amp; BlackHole support.</p>
+              <p class="dl-note" style="margin-top:10px;">Menu bar native binary for Intel Macs with CoreAudio &amp; BlackHole loopback support.</p>
             </div>
             <a class="dl-btn" data-dl="macos-x64" href="https://github.com/lnreddy-labs/voxtray/releases/latest">Download for Intel Mac</a>
           </div>
@@ -698,20 +701,20 @@
       </div>
     </section>
 
-    <section id="mcp">
+    <section id="usage">
       <div class="container">
         <div class="section-head">
-          <h2>Up &amp; Running in 30 Seconds</h2>
-          <p>Download one ~34 MB language pack, launch the tray icon, and plug VoxTray straight into Jarvis over MCP.</p>
+          <h2>Quick Start &amp; Local Interfaces</h2>
+          <p>Download one ~34 MB language pack, launch the tray daemon, and control or query transcripts from any tool.</p>
         </div>
 
         <div class="tabs-shell">
           <div class="tabs-header">
             <div class="tab-btns">
-              <button class="tab-btn active" data-tab="quickstart">1. Quick Start</button>
-              <button class="tab-btn" data-tab="mcp-stdio">2. MCP (Stdio)</button>
-              <button class="tab-btn" data-tab="mcp-http">3. MCP (HTTP)</button>
-              <button class="tab-btn" data-tab="rest">4. REST &amp; SSE</button>
+              <button class="tab-btn active" data-tab="quickstart">1. CLI Quick Start</button>
+              <button class="tab-btn" data-tab="rest">2. REST &amp; SSE</button>
+              <button class="tab-btn" data-tab="mcp-stdio">3. MCP (Stdio)</button>
+              <button class="tab-btn" data-tab="mcp-http">4. MCP (HTTP)</button>
             </div>
             <button class="copy-btn" id="copy-code-btn">Copy</button>
           </div>
@@ -738,12 +741,25 @@
       quickstart: `# 1. Download a ~34 MB offline TinyASR pack once (en, hi, te, ta, fr, de, ...)
 voxtray model download en
 
-# 2. Launch the tray-only daemon (starts local API & MCP on 127.0.0.1:4829)
+# 2. Launch the tray-only daemon (local API & MCP on 127.0.0.1:4829)
 voxtray
 
 # Optional: auto-record on launch or run headless without a GUI
 voxtray run --auto-record --language en
 voxtray run --headless`,
+      rest: `# Start dual-channel recording (Me + Remote)
+curl -X POST http://127.0.0.1:4829/api/v1/recording/start \\
+  -H "Content-Type: application/json" \\
+  -d '{"title": "Weekly Sync"}'
+
+# Stream live utterances via Server-Sent Events
+curl -N http://127.0.0.1:4829/api/v1/stream/sse
+
+# Search all persisted transcripts (SQLite FTS5)
+curl "http://127.0.0.1:4829/api/v1/search?q=architecture&speaker=remote"
+
+# Stop recording and receive the full transcript
+curl -X POST http://127.0.0.1:4829/api/v1/recording/stop`,
       "mcp-stdio": `{
   "mcpServers": {
     "voxtray": {
@@ -758,17 +774,7 @@ voxtray run --headless`,
       "url": "http://127.0.0.1:4829/mcp"
     }
   }
-}`,
-      rest: `# Start dual-channel recording (Me + Remote)
-curl -X POST http://127.0.0.1:4829/api/v1/recording/start \\
-  -H "Content-Type: application/json" \\
-  -d '{"title": "Weekly Sync"}'
-
-# Stream live utterances via SSE
-curl -N http://127.0.0.1:4829/api/v1/stream/sse
-
-# Pull the last 15 minutes of spoken context for Jarvis
-curl "http://127.0.0.1:4829/api/v1/context/recent?minutes=15&format=text"`
+}`
     };
 
     const codeDisplay = document.getElementById("code-display");

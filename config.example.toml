@@ -1,14 +1,14 @@
 # VoxTray Configuration — 100% Local. Nothing Leaves Your Device.
 # Copy to:
 #   Linux:   ~/.config/voxtray/config.toml
-#   macOS:   ~/Library/Application Support/ai.jarvis.voxtray/config.toml
-#   Windows: %APPDATA%\jarvis\voxtray\config\config.toml
+#   macOS:   ~/Library/Application Support/io.voxtray.voxtray/config.toml
+#   Windows: %APPDATA%\voxtray\voxtray\config\config.toml
 
 [server]
 host = "127.0.0.1"
 port = 4829
 # Optional Bearer token for securing local API & MCP calls (or set VOXTRAY_API_KEY env var)
-# auth_token = "jarvis-secret-token"
+# auth_token = "change-me-local-secret"
 allow_cors_origins = ["*"]
 
 [storage]
@@ -39,11 +39,11 @@ language = "en"
 model_pack = "en-es-it-pt"
 threads = 4
 beam = 4
-# Context biasing hotwords to boost custom names/acronyms during decoding:
-hotwords = ["Jarvis", "VoxTray"]
+# Optional context biasing hotwords to boost domain terms, product names, or acronyms:
+hotwords = []
 
-# Optional local proactive webhooks pushed to your Jarvis AI assistant:
+# Optional local webhooks pushed on session lifecycle & new transcript segments:
 # [[webhooks]]
-# url = "http://127.0.0.1:9000/jarvis/voxtray-hook"
+# url = "http://127.0.0.1:9000/voxtray-webhook"
 # secret = "my-hmac-signing-secret"
 # events = ["session.started", "segment.created", "session.ended"]

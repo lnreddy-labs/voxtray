@@ -80,7 +80,7 @@ pub struct TinyAsrConfig {
     pub threads: usize,
     /// Beam width for full-context second-pass decoding (default: 4; 1 = fastest greedy).
     pub beam: usize,
-    /// Optional hotword/context biasing phrases (e.g. ["Jarvis", "VoxTray", teammate names]).
+    /// Optional hotword/context biasing phrases (e.g. ["VoxTray", "Kubernetes", teammate names]).
     pub hotwords: Vec<String>,
 }
 
@@ -113,7 +113,7 @@ impl Default for ServerConfig {
 
 impl Default for StorageConfig {
     fn default() -> Self {
-        let data_dir = ProjectDirs::from("ai", "jarvis", "voxtray")
+        let data_dir = ProjectDirs::from("io", "voxtray", "voxtray")
             .map(|d| d.data_local_dir().to_path_buf())
             .unwrap_or_else(|| PathBuf::from(".voxtray"));
         Self {
@@ -161,14 +161,14 @@ impl Default for TinyAsrConfig {
             para_path: None,
             threads: 4,
             beam: 4,
-            hotwords: vec!["Jarvis".into()],
+            hotwords: Vec::new(),
         }
     }
 }
 
 impl AppConfig {
     pub fn default_config_path() -> PathBuf {
-        ProjectDirs::from("ai", "jarvis", "voxtray")
+        ProjectDirs::from("io", "voxtray", "voxtray")
             .map(|d| d.config_dir().join("config.toml"))
             .unwrap_or_else(|| PathBuf::from("voxtray.toml"))
     }

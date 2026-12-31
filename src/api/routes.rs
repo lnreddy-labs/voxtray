@@ -26,7 +26,7 @@ pub async fn api_index() -> Json<serde_json::Value> {
         "name": "VoxTray",
         "version": env!("CARGO_PKG_VERSION"),
         "mode": "100% local (on-device TinyASR — nothing leaves your device)",
-        "description": "100% local tray-only dual-channel audio transcription daemon with native MCP & APIs for proactive AI assistants (Jarvis)",
+        "description": "100% local tray-only dual-channel audio recorder and live speech-to-text daemon with REST, WebSocket, SSE, Webhook, and MCP APIs",
         "endpoints": {
             "health": "GET /api/v1/health",
             "status": "GET /api/v1/status",
@@ -49,7 +49,7 @@ pub async fn api_index() -> Json<serde_json::Value> {
                 "POST /api/v1/sessions/{id}/transcribe",
                 "POST /api/v1/transcribe"
             ],
-            "jarvis_memory": [
+            "search_and_recent": [
                 "GET /api/v1/search?q=...&speaker=me|remote&session_id=...&limit=25",
                 "GET /api/v1/context/recent?minutes=15&format=json|text"
             ],
@@ -455,7 +455,7 @@ pub async fn transcribe_one_shot(
     ))
 }
 
-// ---- Search & Jarvis Recent Context ----
+// ---- Search & Recent Transcript Window ----
 
 #[derive(Debug, Deserialize)]
 pub struct SearchParams {
@@ -493,8 +493,7 @@ pub struct RecentContextParams {
     pub format: Option<String>,
 }
 
-/// Returns recent spoken context across the last `minutes` minutes (default 15) —
-/// purpose-built so Jarvis can inject live conversational awareness into LLM prompts.
+/// Returns recent spoken transcript segments across the last `minutes` minutes (default 15).
 pub async fn recent_context(
     State(engine): State<SharedEngine>,
     Query(p): Query<RecentContextParams>,

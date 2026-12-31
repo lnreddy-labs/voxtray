@@ -14,7 +14,7 @@ use tower_http::trace::TraceLayer;
 
 pub type SharedEngine = Arc<AppEngine>;
 
-/// Build the complete Axum router exposing REST, WebSocket, and SSE APIs for Jarvis & other tools.
+/// Build the complete Axum router exposing REST, WebSocket, SSE, Webhook, and MCP APIs.
 pub fn build_router(engine: SharedEngine) -> Router {
     let cfg = engine.config_snapshot();
     let cors = build_cors(&cfg.server.allow_cors_origins);
@@ -50,7 +50,7 @@ pub fn build_router(engine: SharedEngine) -> Router {
             post(routes::transcribe_into_session),
         )
         .route("/api/v1/transcribe", post(routes::transcribe_one_shot))
-        // Search & Jarvis recent context
+        // Search & recent transcript window
         .route("/api/v1/search", get(routes::search_transcripts))
         .route("/api/v1/context/recent", get(routes::recent_context))
         // Live streaming

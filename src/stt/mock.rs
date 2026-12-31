@@ -3,7 +3,7 @@ use crate::stt::{Transcriber, TranscriptionResult};
 use anyhow::Result;
 use async_trait::async_trait;
 
-/// Deterministic offline mock transcriber for automated testing and Jarvis integration dry-runs.
+/// Deterministic offline mock transcriber for automated testing and integration dry-runs.
 #[derive(Default)]
 pub struct MockTranscriber;
 

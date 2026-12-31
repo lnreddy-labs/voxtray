@@ -467,7 +467,7 @@ impl AppEngine {
     }
 
     /// Transcribe an uploaded WAV file/clip directly into an existing (or newly created) session.
-    /// Ideal for transcribing offline recordings, voice memos, or Jarvis audio attachments.
+    /// Ideal for transcribing offline recordings, voice memos, or external audio clips.
     pub async fn transcribe_wav_into_session(
         &self,
         session_id: Option<Uuid>,

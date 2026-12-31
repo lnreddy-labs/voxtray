@@ -103,7 +103,7 @@ async fn full_api_lifecycle_fts_search_and_export_formats() {
     // 2. Start recording session
     let start_body = serde_json::json!({
         "title": "Q4 Architecture Review",
-        "tags": ["engineering", "jarvis"],
+        "tags": ["engineering", "review"],
         "capture_mic": false,
         "capture_system": false
     });
@@ -125,7 +125,7 @@ async fn full_api_lifecycle_fts_search_and_export_formats() {
     // 3. Add dual-channel segments (Me + Remote) and upload a WAV clip
     let seg_me = serde_json::json!({
         "speaker": "me",
-        "text": "Let's deploy the proactive Jarvis daemon by Friday.",
+        "text": "Let's deploy the updated release daemon by Friday.",
         "start_ms": 1000,
         "end_ms": 4200
     });
@@ -191,7 +191,7 @@ async fn full_api_lifecycle_fts_search_and_export_formats() {
     assert_eq!(search_json["count"], 1);
     assert_eq!(search_json["hits"][0]["segment"]["speaker"], "remote");
 
-    // 5. Verify Jarvis recent context endpoint
+    // 5. Verify recent transcript window endpoint
     let resp = app
         .clone()
         .oneshot(
@@ -206,7 +206,7 @@ async fn full_api_lifecycle_fts_search_and_export_formats() {
         resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
     )
     .unwrap();
-    assert!(recent_txt.contains("Me: Let's deploy the proactive Jarvis daemon"));
+    assert!(recent_txt.contains("Me: Let's deploy the updated release daemon"));
     assert!(recent_txt.contains("Remote: Sounds great, make sure the Kubernetes budget"));
 
     // 6. Export Markdown and SRT transcripts
@@ -256,7 +256,7 @@ async fn full_api_lifecycle_fts_search_and_export_formats() {
 
 #[tokio::test]
 async fn bearer_auth_protects_api_routes() {
-    let engine = test_engine(Some("super-secret-jarvis-key".into()));
+    let engine = test_engine(Some("super-secret-local-token".into()));
     let app = build_router(engine);
 
     // Health remains open
@@ -280,7 +280,7 @@ async fn bearer_auth_protects_api_routes() {
         .clone()
         .oneshot(
             Request::get("/api/v1/status")
-                .header("Authorization", "Bearer super-secret-jarvis-key")
+                .header("Authorization", "Bearer super-secret-local-token")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -290,13 +290,13 @@ async fn bearer_auth_protects_api_routes() {
 }
 
 #[tokio::test]
-async fn webhook_push_delivers_hmac_signed_events_to_jarvis() {
+async fn webhook_push_delivers_hmac_signed_events() {
     type CapturedHooks = Arc<Mutex<Vec<(String, String, Vec<u8>)>>>;
     let received: CapturedHooks = Arc::new(Mutex::new(Vec::new()));
     let recv_clone = received.clone();
 
     let hook_app = Router::new().route(
-        "/jarvis-hook",
+        "/voxtray-hook",
         post(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
             let store = recv_clone.clone();
             async move {
@@ -325,9 +325,9 @@ async fn webhook_push_delivers_hmac_signed_events_to_jarvis() {
     let engine = test_engine(None);
     let app = build_router(engine.clone());
 
-    let secret = "jarvis-hmac-secret";
+    let secret = "voxtray-hmac-secret";
     let reg_body = serde_json::json!({
-        "url": format!("http://{hook_addr}/jarvis-hook"),
+        "url": format!("http://{hook_addr}/voxtray-hook"),
         "secret": secret,
         "events": ["segment.created", "session.ended"]
     });
@@ -346,7 +346,7 @@ async fn webhook_push_delivers_hmac_signed_events_to_jarvis() {
     // Start session, add segment, stop session -> should push 2 signed webhooks
     let started = engine
         .start_recording(voxtray::models::StartRecordingRequest {
-            title: Some("Jarvis Hook Test".into()),
+            title: Some("Webhook Delivery Test".into()),
             capture_mic: Some(false),
             capture_system: Some(false),
             ..Default::default()
@@ -358,7 +358,7 @@ async fn webhook_push_delivers_hmac_signed_events_to_jarvis() {
         .append_segment(
             started.session.id,
             Speaker::Me,
-            "Jarvis, remind me to email Alice tomorrow.".into(),
+            "Remember to email Alice the design deck tomorrow.".into(),
             Some(0),
             Some(2500),
         )
@@ -452,7 +452,7 @@ async fn live_websocket_and_sse_streams_receive_realtime_segments() {
         .append_segment(
             started.session.id,
             Speaker::Remote,
-            "Please send the updated roadmap to Jarvis.".into(),
+            "Please share the updated roadmap before Friday.".into(),
             Some(0),
             Some(2000),
         )
@@ -495,7 +495,7 @@ async fn live_websocket_and_sse_streams_receive_realtime_segments() {
         .patch(format!("http://{addr}/api/v1/config/stt"))
         .json(&serde_json::json!({
             "language": "hi",
-            "hotwords": ["Jarvis", "VoxTray"]
+            "hotwords": ["VoxTray", "Kubernetes"]
         }))
         .send()
         .await
@@ -537,7 +537,7 @@ async fn mcp_http_tools_resources_prompts_work_end_to_end() {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "initialize",
-        "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "jarvis", "version": "1.0" } }
+        "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test-client", "version": "1.0" } }
     }))
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -598,7 +598,7 @@ async fn mcp_http_tools_resources_prompts_work_end_to_end() {
         .append_segment(sid, Speaker::Me, "Let's ship the MCP server today.".into(), Some(0), Some(1500))
         .unwrap();
     engine
-        .append_segment(sid, Speaker::Remote, "Agreed, Jarvis will query recent context directly.".into(), Some(2000), Some(4500))
+        .append_segment(sid, Speaker::Remote, "Agreed, clients can query recent transcripts directly.".into(), Some(2000), Some(4500))
         .unwrap();
 
     // 5. Call voxtray_search_transcripts via MCP
@@ -608,13 +608,13 @@ async fn mcp_http_tools_resources_prompts_work_end_to_end() {
         "method": "tools/call",
         "params": {
             "name": "voxtray_search_transcripts",
-            "arguments": { "query": "recent context", "speaker": "remote" }
+            "arguments": { "query": "recent transcripts", "speaker": "remote" }
         }
     }))
     .await;
     let search_resp: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let search_text = search_resp["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(search_text.contains("Jarvis will query recent context directly"));
+    assert!(search_text.contains("clients can query recent transcripts directly"));
 
     // 6. Read MCP Resource `voxtray://sessions/current`
     let (_, bytes) = post_mcp(serde_json::json!({
@@ -627,14 +627,14 @@ async fn mcp_http_tools_resources_prompts_work_end_to_end() {
     let res_resp: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let res_text = res_resp["result"]["contents"][0]["text"].as_str().unwrap();
     assert!(res_text.contains("Me: Let's ship the MCP server today."));
-    assert!(res_text.contains("Remote: Agreed, Jarvis will query recent context directly."));
+    assert!(res_text.contains("Remote: Agreed, clients can query recent transcripts directly."));
 
-    // 7. Get MCP Prompt `proactive_checkin`
+    // 7. Get MCP Prompt `recent_recap`
     let (_, bytes) = post_mcp(serde_json::json!({
         "jsonrpc": "2.0",
         "id": 6,
         "method": "prompts/get",
-        "params": { "name": "proactive_checkin", "arguments": { "minutes": 10 } }
+        "params": { "name": "recent_recap", "arguments": { "minutes": 10 } }
     }))
     .await;
     let prompt_resp: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
