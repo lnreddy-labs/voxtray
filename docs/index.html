@@ -507,16 +507,91 @@
       margin: 0 auto;
     }
 
+    /* Built-in Local Viewer Showcase */
+    .viewer-frame {
+      border-radius: 16px;
+      border: 1px solid var(--border-strong);
+      background: #0d111a;
+      overflow: hidden;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.58);
+    }
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 16px;
+      background: #121723;
+      border-bottom: 1px solid var(--border);
+    }
+    .browser-dots {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .browser-dots span {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(148, 163, 184, 0.28);
+    }
+    .browser-url {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--muted);
+      padding: 4px 12px;
+      border-radius: 6px;
+      background: rgba(8, 10, 15, 0.72);
+      border: 1px solid var(--border);
+    }
+    .browser-badge {
+      font-size: 0.74rem;
+      color: var(--green);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .viewer-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #0b0e14;
+    }
+    .viewer-highlights {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 22px;
+    }
+    .vh-item {
+      padding: 16px 18px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    .vh-item h4 {
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+    .vh-item p {
+      font-size: 0.83rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
     @media (max-width: 900px) {
       .preview-grid { grid-template-columns: 1fr; }
       .preview-pane + .preview-pane { border-left: none; border-top: 1px solid var(--border); }
       .features { grid-template-columns: repeat(2, 1fr); }
       .downloads-grid { grid-template-columns: repeat(2, 1fr); }
       .stats { grid-template-columns: repeat(2, 1fr); }
+      .viewer-highlights { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 600px) {
       .nav-links .hide-sm { display: none; }
-      .features, .downloads-grid, .companions-grid { grid-template-columns: 1fr; }
+      .browser-badge { display: none; }
+      .features, .downloads-grid, .companions-grid, .viewer-highlights { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -529,6 +604,7 @@
       </a>
       <nav class="nav-links">
         <a class="hide-sm" href="#features">Capabilities</a>
+        <a class="hide-sm" href="#viewer">Local Viewer</a>
         <a class="hide-sm" href="#downloads">Downloads</a>
         <a class="hide-sm" href="#usage">Usage &amp; APIs</a>
         <a class="nav-gh" href="https://github.com/lnreddy-labs/voxtray" target="_blank" rel="noopener">
@@ -545,7 +621,7 @@
         <div class="pill"><span class="pill-dot"></span> 100% Local &middot; Nothing Leaves Your Device</div>
         <h1>Dual-Channel Audio Capture &amp; <span class="gradient-text">Offline Speech-to-Text</span> in Your Tray</h1>
         <p class="subtitle">
-          A pure-Rust, tray-only daemon that records both your <strong>microphone (Me)</strong> and <strong>system audio (Remote)</strong>, transcribes 100% on-device with Telegram's 34 MB TinyASR, indexes transcripts in local SQLite FTS5, and exposes REST, WebSocket, SSE, Webhook, and MCP APIs.
+          A pure-Rust, tray-only daemon that records both your <strong>microphone (Me)</strong> and <strong>system audio (Remote)</strong>, transcribes 100% on-device with Telegram's 34 MB TinyASR, includes a <strong>built-in offline viewer &amp; synced WAV player</strong> on <code>localhost:4829</code>, and exposes SQLite FTS5 search plus REST, WebSocket, SSE, Webhook, and MCP APIs.
         </p>
 
         <div class="cta-row">
@@ -662,6 +738,50 @@
       </div>
     </section>
 
+    <section id="viewer">
+      <div class="container">
+        <div class="section-head">
+          <h2>Built-In Local Recordings &amp; Transcripts Viewer</h2>
+          <p>Click <strong>Open Transcripts &amp; Viewer</strong> from the system tray anytime to open the embedded, zero-dependency UI at <code>http://127.0.0.1:4829/</code>. Stays completely out of your way with zero window RAM when closed.</p>
+        </div>
+
+        <div class="viewer-frame">
+          <div class="browser-bar">
+            <div class="browser-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="browser-url">http://127.0.0.1:4829/</div>
+            <div class="browser-badge">100% Offline &middot; Embedded in Binary</div>
+          </div>
+          <img
+            class="viewer-img"
+            src="assets/viewer-preview.png"
+            alt="VoxTray built-in local viewer showing sessions sidebar, FTS5 search, synced WAV audio player with Mic and Loopback channel switcher, and color-coded Me and Remote dual-channel transcript"
+            width="1280"
+            height="740"
+            loading="lazy"
+          />
+        </div>
+
+        <div class="viewer-highlights">
+          <div class="vh-item">
+            <h4>Synced WAV Playback</h4>
+            <p>Click any transcript timestamp to jump straight to that second via HTTP <code>Range</code> streaming, and switch between <code>Mic (Me)</code> and <code>Loopback (Remote)</code> tracks.</p>
+          </div>
+          <div class="vh-item">
+            <h4>Live WebSocket Feed</h4>
+            <p>Start, pause, or stop recordings from the header while real-time utterances and dual-channel input meters stream in live.</p>
+          </div>
+          <div class="vh-item">
+            <h4>Instant FTS5 Search</h4>
+            <p>Press <code>/</code> to search across every session with speaker filters and highlighted snippets that jump directly to the matching line.</p>
+          </div>
+          <div class="vh-item">
+            <h4>Exports &amp; WAV Upload</h4>
+            <p>Rename sessions, add tags, copy or export <code>TXT</code>, <code>MD</code>, <code>SRT</code>, and <code>JSON</code>, or drag-and-drop any local WAV file to transcribe offline.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="downloads">
       <div class="container">
         <div class="section-head">
@@ -769,22 +889,28 @@
       quickstart: `# 1. Download a ~34 MB offline TinyASR pack once (en, hi, te, ta, fr, de, ...)
 voxtray model download en
 
-# 2. Launch the tray-only daemon (local API & MCP on 127.0.0.1:4829)
+# 2. Launch the tray-only daemon (local viewer, API & MCP on 127.0.0.1:4829)
 voxtray
+
+# 3. Click "Open Transcripts & Viewer" in the tray menu — or open:
+#    http://127.0.0.1:4829/
 
 # Optional: auto-record on launch or run headless without a GUI
 voxtray run --auto-record --language en
 voxtray run --headless`,
-      rest: `# Start dual-channel recording (Me + Remote)
+      rest: `# Start dual-channel recording (Me + Remote) with saved WAV audio
 curl -X POST http://127.0.0.1:4829/api/v1/recording/start \\
   -H "Content-Type: application/json" \\
-  -d '{"title": "Weekly Sync"}'
+  -d '{"title": "Weekly Sync", "save_audio": true}'
 
 # Stream live utterances via Server-Sent Events
 curl -N http://127.0.0.1:4829/api/v1/stream/sse
 
 # Search all persisted transcripts (SQLite FTS5)
 curl "http://127.0.0.1:4829/api/v1/search?q=architecture&speaker=remote"
+
+# Stream or download saved WAV audio (supports HTTP Range & ?channel=remote)
+curl -o recording.wav "http://127.0.0.1:4829/api/v1/sessions/<id>/audio"
 
 # Stop recording and receive the full transcript
 curl -X POST http://127.0.0.1:4829/api/v1/recording/stop`,

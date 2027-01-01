@@ -11,6 +11,8 @@
 
 > **Website & Prebuilt Downloads:** [https://lnreddy-labs.github.io/voxtray/](https://lnreddy-labs.github.io/voxtray/)
 
+![VoxTray Built-In Local Viewer](docs/assets/viewer-preview.png)
+
 ---
 
 ## Core Capabilities
