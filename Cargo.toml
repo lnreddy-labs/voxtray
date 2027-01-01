@@ -1,6 +1,6 @@
 [package]
 name = "voxtray"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "100% local, cross-platform tray-only dual-channel meeting & voice transcription daemon powered by Telegram TinyASR with native MCP, REST, WebSocket, SSE, and Webhook APIs."
 license = "MIT"

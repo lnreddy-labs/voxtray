@@ -100,6 +100,13 @@ pub fn run_tray_loop(
         false,
         None,
     );
+    let viewer_url = format!(
+        "http://{}/",
+        bind_addr
+            .replace("0.0.0.0:", "127.0.0.1:")
+            .replace("[::]:", "127.0.0.1:")
+    );
+    let open_viewer_item = MenuItem::new("Open Transcripts & Viewer", true, None);
     let toggle_rec_item = MenuItem::new("Start Recording", true, None);
     let pause_item = MenuItem::new("Pause Recording", false, None);
 
@@ -121,13 +128,14 @@ pub fn run_tray_loop(
     )
     .context("failed to build language submenu")?;
 
-    let api_info_item = MenuItem::new(format!("Local MCP/API: http://{bind_addr}"), false, None);
+    let api_info_item = MenuItem::new(format!("Local Viewer/MCP: {viewer_url}"), false, None);
     let quit_item = MenuItem::new("Quit VoxTray", true, None);
 
     let menu = Menu::new();
     menu.append_items(&[
         &status_item,
         &PredefinedMenuItem::separator(),
+        &open_viewer_item,
         &toggle_rec_item,
         &pause_item,
         &PredefinedMenuItem::separator(),
@@ -151,6 +159,7 @@ pub fn run_tray_loop(
 
     info!("System tray icon initialized (tray-only mode)");
 
+    let open_viewer_id = open_viewer_item.id().clone();
     let toggle_id = toggle_rec_item.id().clone();
     let pause_id = pause_item.id().clone();
     let lang_map = [
@@ -218,7 +227,11 @@ pub fn run_tray_loop(
                     pause_item.set_enabled(pause_enabled);
                 }
                 TrayUserEvent::MenuClicked(id) => {
-                    if id == toggle_id {
+                    if id == open_viewer_id {
+                        if let Err(e) = open_in_browser(&viewer_url) {
+                            warn!(url = %viewer_url, error = %e, "failed to open local viewer in browser");
+                        }
+                    } else if id == toggle_id {
                         let eng = engine.clone();
                         if is_recording {
                             runtime.spawn(async move {
@@ -268,6 +281,29 @@ pub fn run_tray_loop(
             }
         }
     });
+}
+
+/// Open the local VoxTray viewer URL in the user's default browser without extra crate bloat.
+#[cfg(feature = "tray")]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(url).spawn()?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(url).spawn()?;
+    }
+    Ok(())
 }
 
 /// Procedurally render a crisp 32x32 RGBA tray icon for each recording state so the

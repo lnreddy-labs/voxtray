@@ -42,6 +42,10 @@ pub fn build_router(engine: SharedEngine) -> Router {
             get(routes::get_session_transcript),
         )
         .route(
+            "/api/v1/sessions/{id}/audio",
+            get(routes::get_session_audio),
+        )
+        .route(
             "/api/v1/sessions/{id}/segments",
             post(routes::append_segment),
         )
@@ -80,7 +84,8 @@ pub fn build_router(engine: SharedEngine) -> Router {
         ));
 
     Router::new()
-        .route("/", get(routes::api_index))
+        .route("/", get(routes::root_handler))
+        .route("/ui", get(routes::viewer_ui))
         .route("/api/v1", get(routes::api_index))
         .route("/api/v1/health", get(routes::health))
         .merge(protected)

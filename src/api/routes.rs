@@ -5,15 +5,19 @@ use crate::models::{
 };
 use crate::storage::{ListSessionsFilter, SearchQuery};
 use crate::stt::tinyasr::{download_tinyasr_pack, resolve_pack_alias, KNOWN_TINYASR_PACKS};
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{Multipart, Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::path::{Path as FsPath, PathBuf};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use uuid::Uuid;
+
+const VIEWER_HTML: &str = include_str!("../ui/index.html");
 
 type ApiResult<T> = Result<T, (StatusCode, Json<serde_json::Value>)>;
 
@@ -21,13 +25,72 @@ fn err_resp(status: StatusCode, msg: impl Into<String>) -> (StatusCode, Json<ser
     (status, Json(serde_json::json!({ "error": msg.into() })))
 }
 
+fn companion_remote_audio_path(primary: &FsPath) -> PathBuf {
+    let stem = primary
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("session");
+    primary.with_file_name(format!("{stem}_remote.wav"))
+}
+
+fn audio_availability(audio_path: Option<&str>) -> serde_json::Value {
+    let Some(raw) = audio_path.filter(|p| !p.trim().is_empty()) else {
+        return serde_json::json!({ "primary": false, "remote": false });
+    };
+    let primary_path = FsPath::new(raw);
+    let primary = primary_path.is_file();
+    let remote = companion_remote_audio_path(primary_path).is_file();
+    serde_json::json!({
+        "primary": primary,
+        "remote": remote
+    })
+}
+
+fn enrich_session_payload(data: &crate::models::SessionWithTranscript) -> serde_json::Value {
+    let mut val = serde_json::to_value(data).unwrap_or_default();
+    if let Some(obj) = val.as_object_mut() {
+        obj.insert(
+            "audio_available".into(),
+            audio_availability(data.session.audio_path.as_deref()),
+        );
+    }
+    val
+}
+
+/// Serve the embedded 100% offline local web viewer (`GET /ui`).
+pub async fn viewer_ui() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        VIEWER_HTML,
+    )
+        .into_response()
+}
+
+/// Root route (`GET /`): serves the embedded local viewer in browsers, or JSON API index when
+/// `Accept: application/json` is explicitly requested without `text/html`.
+pub async fn root_handler(headers: HeaderMap) -> Response {
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if accept.contains("application/json") && !accept.contains("text/html") {
+        api_index().await.into_response()
+    } else {
+        viewer_ui().await
+    }
+}
+
 pub async fn api_index() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "name": "VoxTray",
         "version": env!("CARGO_PKG_VERSION"),
         "mode": "100% local (on-device TinyASR — nothing leaves your device)",
-        "description": "100% local tray-only dual-channel audio recorder and live speech-to-text daemon with REST, WebSocket, SSE, Webhook, and MCP APIs",
+        "description": "100% local tray-only dual-channel audio recorder and live speech-to-text daemon with embedded local viewer and REST, WebSocket, SSE, Webhook, and MCP APIs",
         "endpoints": {
+            "viewer": "GET / (or GET /ui)",
             "health": "GET /api/v1/health",
             "status": "GET /api/v1/status",
             "devices": "GET /api/v1/devices",
@@ -45,6 +108,7 @@ pub async fn api_index() -> Json<serde_json::Value> {
                 "PATCH /api/v1/sessions/{id}",
                 "DELETE /api/v1/sessions/{id}",
                 "GET /api/v1/sessions/{id}/transcript?format=json|text|markdown|srt",
+                "GET /api/v1/sessions/{id}/audio?channel=primary|remote",
                 "POST /api/v1/sessions/{id}/segments",
                 "POST /api/v1/sessions/{id}/transcribe",
                 "POST /api/v1/transcribe"
@@ -133,7 +197,7 @@ pub async fn stop_recording(
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match stopped {
-        Some(full) => Ok(Json(serde_json::to_value(full).unwrap_or_default())),
+        Some(full) => Ok(Json(enrich_session_payload(&full))),
         None => Err(err_resp(
             StatusCode::NOT_FOUND,
             "no active recording session",
@@ -213,7 +277,7 @@ pub async fn current_session(
         .await
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match active {
-        Some(full) => Ok(Json(serde_json::to_value(full).unwrap_or_default())),
+        Some(full) => Ok(Json(enrich_session_payload(&full))),
         None => Ok(Json(serde_json::json!({ "recording": false, "session": null }))),
     }
 }
@@ -226,7 +290,7 @@ pub async fn get_session(
         .get_session_with_transcript(id)
         .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     match full {
-        Some(data) => Ok(Json(serde_json::to_value(data).unwrap_or_default())),
+        Some(data) => Ok(Json(enrich_session_payload(&data))),
         None => Err(err_resp(StatusCode::NOT_FOUND, format!("session {id} not found"))),
     }
 }
@@ -305,6 +369,175 @@ pub async fn get_session_transcript(
                 .into_response())
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AudioQuery {
+    /// "primary" (default, mic or sole channel) or "remote" (companion `_remote.wav` loopback track).
+    pub channel: Option<String>,
+    /// Set to true to return a `Content-Disposition: attachment` header for downloading.
+    pub download: Option<bool>,
+}
+
+/// Parse a single HTTP `Range: bytes=...` header into an inclusive `(start, end)` byte range.
+fn parse_byte_range(range_header: &str, total_len: u64) -> Option<(u64, u64)> {
+    if total_len == 0 {
+        return None;
+    }
+    let spec = range_header.trim().strip_prefix("bytes=")?;
+    // Only support single-range requests (standard for browser <audio> seeking).
+    let first = spec.split(',').next()?.trim();
+    let (start_s, end_s) = first.split_once('-')?;
+
+    if start_s.is_empty() {
+        let suffix: u64 = end_s.trim().parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        return Some((start, total_len - 1));
+    }
+
+    let start: u64 = start_s.trim().parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let end = if end_s.trim().is_empty() {
+        total_len - 1
+    } else {
+        let parsed_end: u64 = end_s.trim().parse().ok()?;
+        if parsed_end < start {
+            return None;
+        }
+        parsed_end.min(total_len - 1)
+    };
+    Some((start, end))
+}
+
+/// Stream a session's saved WAV recording with full HTTP Range (`206 Partial Content`) support
+/// so browsers can seek directly to any transcript timestamp.
+pub async fn get_session_audio(
+    State(engine): State<SharedEngine>,
+    Path(id): Path<Uuid>,
+    Query(q): Query<AudioQuery>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let Some(session) = engine
+        .storage
+        .get_session(id)
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    else {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            format!("session {id} not found"),
+        ));
+    };
+
+    let Some(raw_path) = session.audio_path.as_deref().filter(|p| !p.trim().is_empty()) else {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            "session has no saved audio file (enable save_audio when starting a recording)",
+        ));
+    };
+
+    let primary_path = FsPath::new(raw_path);
+    let is_remote = q
+        .channel
+        .as_deref()
+        .is_some_and(|c| c.eq_ignore_ascii_case("remote") || c.eq_ignore_ascii_case("system"));
+    let target_path = if is_remote {
+        companion_remote_audio_path(primary_path)
+    } else {
+        primary_path.to_path_buf()
+    };
+
+    if !target_path.is_file() {
+        return Err(err_resp(
+            StatusCode::NOT_FOUND,
+            if is_remote {
+                "remote audio channel file not found for this session"
+            } else {
+                "saved audio file not found on disk"
+            },
+        ));
+    }
+
+    let mut file = tokio::fs::File::open(&target_path)
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("failed opening audio: {e}")))?;
+    let total_len = file
+        .metadata()
+        .await
+        .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("failed reading audio metadata: {e}")))?
+        .len();
+
+    let (status, start, end) = if let Some(range_val) = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+    {
+        match parse_byte_range(range_val, total_len) {
+            Some((s, e)) => (StatusCode::PARTIAL_CONTENT, s, e),
+            None => {
+                let mut resp = Response::new(Body::empty());
+                *resp.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+                if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
+                    resp.headers_mut().insert(header::CONTENT_RANGE, v);
+                }
+                return Ok(resp);
+            }
+        }
+    } else if total_len == 0 {
+        (StatusCode::OK, 0, 0)
+    } else {
+        (StatusCode::OK, 0, total_len - 1)
+    };
+
+    let content_len = if total_len == 0 { 0 } else { end - start + 1 };
+    if start > 0 {
+        file.seek(std::io::SeekFrom::Start(start))
+            .await
+            .map_err(|e| err_resp(StatusCode::INTERNAL_SERVER_ERROR, format!("failed seeking audio: {e}")))?;
+    }
+
+    let stream = futures_util::stream::try_unfold(
+        (file, content_len),
+        |(mut f, remaining)| async move {
+            if remaining == 0 {
+                return Ok::<_, std::io::Error>(None);
+            }
+            let chunk_size = remaining.min(64 * 1024) as usize;
+            let mut buf = vec![0u8; chunk_size];
+            let n = f.read(&mut buf).await?;
+            if n == 0 {
+                return Ok(None);
+            }
+            buf.truncate(n);
+            Ok(Some((Bytes::from(buf), (f, remaining - n as u64))))
+        },
+    );
+
+    let mut resp = Response::new(Body::from_stream(stream));
+    *resp.status_mut() = status;
+    let resp_headers = resp.headers_mut();
+    resp_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
+    resp_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    resp_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(v) = HeaderValue::from_str(&content_len.to_string()) {
+        resp_headers.insert(header::CONTENT_LENGTH, v);
+    }
+    if status == StatusCode::PARTIAL_CONTENT {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_len}")) {
+            resp_headers.insert(header::CONTENT_RANGE, v);
+        }
+    }
+    if q.download.unwrap_or(false) {
+        let suffix = if is_remote { "_remote" } else { "" };
+        let fname = format!("voxtray-{id}{suffix}.wav");
+        if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{fname}\"")) {
+            resp_headers.insert(header::CONTENT_DISPOSITION, v);
+        }
+    }
+    Ok(resp)
 }
 
 #[derive(Debug, Deserialize)]

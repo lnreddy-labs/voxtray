@@ -16,12 +16,12 @@
 ## Core Capabilities
 
 - **100% Local & Air-Gap Ready**: Zero cloud speech APIs, zero API keys, zero audio uploads, zero subscriptions. After a one-time ~32–38 MB offline language pack download, VoxTray operates completely offline.
-- **Dual-Channel Audio Capture (`Me` + `Remote`)**: Records your local **microphone** and **system loopback audio** through two independent 16 kHz adaptive VAD pipelines so both sides of meetings, calls, interviews, or local recordings are cleanly separated and timestamped.
-- **Tray-Only Native Binary**: Runs quietly in the OS menu bar / system tray with zero application windows and no macOS Dock icon (`ActivationPolicy::Accessory`). Programmatic icons display **Idle**, **Recording**, and **Paused** states, with a built-in language switcher and `--headless` daemon mode.
+- **Dual-Channel Audio Capture (`Me` + `Remote`)**: Records your local **microphone** and **system loopback audio** through two independent 16 kHz streaming pipelines so both sides of meetings, calls, interviews, or local recordings are cleanly separated, timestamped, and optionally archived to dedicated WAV tracks.
+- **Tray-Only Native Binary + Built-in Local Viewer**: Runs quietly in the OS menu bar / system tray with zero persistent app windows and no macOS Dock icon (`ActivationPolicy::Accessory`). Click **Open Transcripts & Viewer** in the tray menu anytime (or visit `http://127.0.0.1:4829/`) to open the 100% offline embedded viewer for live streaming transcripts, instant FTS5 search, synced WAV playback (with Mic/Remote channel switching and click-to-seek timestamps), exports, and drag-and-drop offline WAV transcription.
 - **Pure-Rust On-Device TinyASR Engine**: Powered by Apache-2.0 INT4 Zipformer/Zapformer packs (~32–38 MB each) with CPU SIMD kernels (NEON, AVX2, AVX-512), built-in **Silero VAD**, word punctuation, optional **hotword context biasing**, and 75 supported languages — no GPU, no CMake, and no C++ toolchain required.
 - **Local SQLite + FTS5 Transcript Archive**: Every session and utterance is persisted locally with BM25 full-text search, speaker filtering (`me` / `remote`), recent time-window lookups, and exports in **JSON**, **Plain Text**, **Markdown**, and **SRT subtitles**.
 - **Programmable Local APIs + Native MCP**:
-  - **REST API** (`http://127.0.0.1:4829/api/v1/*`) for recording control, session CRUD, WAV file transcription, search, and exports.
+  - **REST API** (`http://127.0.0.1:4829/api/v1/*`) for recording control, session CRUD, Range-seekable WAV audio streaming, WAV file transcription, search, and exports.
   - **WebSocket & SSE** (`/api/v1/stream/ws`, `/api/v1/stream/sse`) for live utterance and audio-level streaming.
   - **HMAC-SHA256 Webhooks** with retries and SQLite delivery audit logs.
   - **Native MCP Server** (`voxtray mcp` stdio & `POST /mcp` Streamable HTTP) exposing 14 tools, 5 resources, and 2 prompts.
@@ -35,7 +35,7 @@
  │  Microphone ("Me")     │       │ System Loopback ("Remote")    │
  │  cpal (Win/macOS/Linux)│       │ WASAPI / parec / BlackHole    │
  └───────────┬────────────┘       └──────────────┬────────────────┘
-             │ 16kHz Mono + Adaptive VAD         │ 16kHz Mono + Adaptive VAD
+             │ 16kHz Mono Stream                 │ 16kHz Mono Stream
              └─────────────────┬─────────────────┘
                                ▼
                  ┌───────────────────────────┐
@@ -51,8 +51,8 @@
           ┌─────────────┘      │      └─────────────┐
           ▼                    ▼                    ▼
   ┌───────────────┐   ┌─────────────────┐   ┌───────────────┐
-  │ REST + WS/SSE │   │  HMAC Webhooks  │   │  Native MCP   │
-  │ 127.0.0.1:4829│   │  Local Push API │   │ stdio & /mcp  │
+  │ Local Viewer  │   │ REST + WS/SSE + │   │  Native MCP   │
+  │ + WAV Player  │   │  HMAC Webhooks  │   │ stdio & /mcp  │
   └───────────────┘   └─────────────────┘   └───────────────┘
 ```
 
@@ -99,7 +99,7 @@ Once downloaded, **no internet connection is required** for recording, transcrip
 ### 2. Launch VoxTray
 
 ```bash
-# Start in system tray + local server on http://127.0.0.1:4829
+# Start in system tray + local server & viewer on http://127.0.0.1:4829
 voxtray
 
 # Auto-start recording on launch with a specific language
@@ -115,22 +115,24 @@ voxtray devices
 voxtray config init
 ```
 
-### 3. System Tray Controls
+### 3. System Tray Controls & Local Viewer
 Click / right-click the VoxTray tray icon:
 - **Status Indicator**: Slate mic (**Idle**), Crimson dot (**Recording**), Amber bars (**Paused**) — automatically synced with API/MCP state changes.
+- **Open Transcripts & Viewer**: Opens the embedded 100% offline viewer (`http://127.0.0.1:4829/`) in your browser for live streaming transcripts, FTS5 search with highlighted snippets, synced WAV audio playback (`Mic` / `Loopback` track switcher + click-to-seek timestamps), inline rename/tags, exports, and offline WAV file upload.
 - **Start / Stop Recording** & **Pause / Resume Recording**
 - **Language (On-Device TinyASR)** submenu — switch active language (`en`, `hi`, `te`, `ta`, `kn`, `es`, `fr`, `de`) at runtime.
 - **Quit VoxTray** — cleanly flushes any trailing speech buffers before exiting.
 
 ---
 
-## Local HTTP, WebSocket, SSE & Webhook API (`http://127.0.0.1:4829`)
+## Local Viewer & HTTP, WebSocket, SSE & Webhook API (`http://127.0.0.1:4829`)
 
 | Category | Endpoints |
 |---|---|
+| **Embedded Local Viewer** | `GET /` (or `GET /ui`) — 100% offline recordings & transcripts UI (`Accept: application/json` returns API index) |
 | **Health & Devices** | `GET /api/v1/health`, `GET /api/v1/status`, `GET /api/v1/devices` |
 | **Recording Control** | `POST /api/v1/recording/{start,stop,pause,resume,toggle}` |
-| **Sessions & Exports** | `GET /api/v1/sessions`, `GET /api/v1/sessions/current`, `GET/PATCH/DELETE /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/transcript?format=json\|text\|markdown\|srt` |
+| **Sessions, Audio & Exports** | `GET /api/v1/sessions`, `GET /api/v1/sessions/current`, `GET/PATCH/DELETE /api/v1/sessions/{id}`, `GET /api/v1/sessions/{id}/transcript?format=json\|text\|markdown\|srt`, `GET /api/v1/sessions/{id}/audio?channel=primary\|remote` (HTTP `Range` seekable WAV) |
 | **WAV File Transcription** | `POST /api/v1/sessions/{id}/transcribe` (raw WAV), `POST /api/v1/transcribe` (multipart WAV) |
 | **Search & Recent Window** | `GET /api/v1/search?q=...&speaker=me\|remote`, `GET /api/v1/context/recent?minutes=15&format=json\|text` |
 | **Real-Time Streams** | `ws://127.0.0.1:4829/api/v1/stream/ws`, `http://127.0.0.1:4829/api/v1/stream/sse` |
@@ -138,7 +140,7 @@ Click / right-click the VoxTray tray icon:
 | **Config & Offline Packs** | `GET /api/v1/config`, `PATCH /api/v1/config/stt`, `GET /api/v1/models`, `POST /api/v1/models/download` |
 | **MCP** | `POST /mcp` (Streamable HTTP JSON-RPC 2.0) |
 
-> If `VOXTRAY_API_KEY` (or `server.auth_token` in `config.toml`) is set, include `Authorization: Bearer <token>` (or `?token=<token>` for WebSocket/SSE). Webhooks include `X-VoxTray-Event` and optional `X-VoxTray-Signature-256: sha256=<hmac-hex>`.
+> If `VOXTRAY_API_KEY` (or `server.auth_token` in `config.toml`) is set, include `Authorization: Bearer <token>` (or `?token=<token>` for WebSocket/SSE/audio playback; the local viewer prompts once and stores the token in `sessionStorage`). Webhooks include `X-VoxTray-Event` and optional `X-VoxTray-Signature-256: sha256=<hmac-hex>`.
 
 ---
 

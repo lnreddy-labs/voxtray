@@ -698,3 +698,176 @@ async fn mcp_http_tools_resources_prompts_work_end_to_end() {
     let stop_text = stop_resp["result"]["content"][0]["text"].as_str().unwrap();
     assert!(stop_text.contains("\"status\": \"stopped\""));
 }
+
+#[tokio::test]
+async fn viewer_html_and_audio_range_streaming_work() {
+    let token = "viewer-secret-token".to_string();
+    let engine = test_engine(Some(token.clone()));
+    let app = build_router(engine.clone());
+
+    // 1. Root `/` and `/ui` serve the embedded offline HTML viewer without requiring auth header
+    for path in ["/", "/ui"] {
+        let resp = app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let ct = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(ct.contains("text/html"));
+        let body = String::from_utf8(
+            resp.into_body().collect().await.unwrap().to_bytes().to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("VoxTray"));
+        assert!(body.contains("/api/v1/sessions"));
+    }
+
+    // 2. Root `/` with `Accept: application/json` returns the JSON API index
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/")
+                .header("accept", "application/json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let idx: serde_json::Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(idx["name"], "VoxTray");
+
+    // 3. Create a session with real primary + companion `_remote.wav` files on disk
+    let tmp_dir = std::env::temp_dir().join(format!("voxtray-audio-test-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let sid = Uuid::new_v4();
+    let primary_wav_path = tmp_dir.join(format!("{sid}.wav"));
+    let remote_wav_path = tmp_dir.join(format!("{sid}_remote.wav"));
+    let primary_bytes = synth_sine_wav(500, 440.0);
+    let remote_bytes = synth_sine_wav(400, 660.0);
+    std::fs::write(&primary_wav_path, &primary_bytes).unwrap();
+    std::fs::write(&remote_wav_path, &remote_bytes).unwrap();
+
+    let session = voxtray::models::Session {
+        id: sid,
+        title: "Dual-Channel Audio Playback Test".into(),
+        source: "test".into(),
+        status: voxtray::models::SessionStatus::Stopped,
+        provider: "mock".into(),
+        started_at: chrono::Utc::now(),
+        ended_at: Some(chrono::Utc::now()),
+        audio_path: Some(primary_wav_path.to_string_lossy().to_string()),
+        tags: vec!["playback".into()],
+        metadata: Default::default(),
+        segment_count: 0,
+    };
+    engine.storage.create_session(&session).unwrap();
+
+    // 4. GET /api/v1/sessions/{id} reports both primary & remote audio available
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/sessions/{sid}"))
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let detail: serde_json::Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(detail["audio_available"]["primary"], true);
+    assert_eq!(detail["audio_available"]["remote"], true);
+
+    // 5. Audio endpoint rejects unauthenticated request
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/sessions/{sid}/audio"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 6. Full WAV stream (200 OK) via ?token=... (how <audio src> authenticates)
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/sessions/{sid}/audio?token={token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "audio/wav");
+    assert_eq!(resp.headers().get("accept-ranges").unwrap(), "bytes");
+    let got_full = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(got_full.as_ref(), primary_bytes.as_slice());
+
+    // 7. Partial Range request (206 Partial Content) for seeking
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/sessions/{sid}/audio?token={token}"))
+                .header("range", "bytes=0-43")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        resp.headers().get("content-range").unwrap(),
+        &format!("bytes 0-43/{}", primary_bytes.len())
+    );
+    let got_hdr = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(got_hdr.as_ref(), &primary_bytes[0..44]);
+
+    // 8. Companion remote channel & download header
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!(
+                "/api/v1/sessions/{sid}/audio?channel=remote&download=true&token={token}"
+            ))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let cd = resp
+        .headers()
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    assert!(cd.contains("attachment") && cd.contains("_remote.wav"));
+    let got_remote = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(got_remote.as_ref(), remote_bytes.as_slice());
+
+    // 9. Out-of-bounds range returns 416
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/v1/sessions/{sid}/audio?token={token}"))
+                .header("range", "bytes=99999999-")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}
+
